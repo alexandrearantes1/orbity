@@ -232,9 +232,11 @@ export function App() {
     sceneRef.current?.scrubToJulianDate(jd, true);
   }, []);
 
-  const handleScrubReplayProgress = useCallback((u: number) => {
+  const handleScrubReplayProgress = useCallback((u: number, probeId?: BodyId) => {
+    unlockAudio();
+    setTimeSpeed((prev) => Math.max(1, Math.abs(prev)));
     setPaused(true);
-    sceneRef.current?.setMissionReplayProgress(u);
+    sceneRef.current?.setMissionReplayProgress(u, probeId);
   }, []);
 
   const handleSaveBirthday = useCallback((cfg: BirthdayConfig) => {

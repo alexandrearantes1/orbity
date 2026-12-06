@@ -1,4 +1,5 @@
 import { SECONDS_PER_DAY } from './constants';
+import { getFlybyPhotosForProbe } from './flybyPhotos';
 import { CASSINI_END_JD, CASSINI_LAUNCH_JD, EARTH_DEPARTURE_HOURS } from './spacecraft';
 import { dateToJulianDate } from './time';
 import type { BodyId } from './types';
@@ -259,6 +260,46 @@ export function getMissionMilestones(probeId: BodyId, endJd: number): MissionMil
       jd: k.jd,
       u: k.u,
     }));
+}
+
+const NON_FLYBY_MILESTONE_LABELS = new Set(['Launch', 'Moon', 'Interstellar', 'Kuiper', 'Today', 'Finale']);
+
+/**
+ * Returns the target replay progress `u` when clicking a timeline milestone chip.
+ * Flyby milestones step ~2 seconds of replay playback earlier so pressing Play lets the
+ * probe approach the target and trigger its associated NASA flyby photograph.
+ */
+export function getMilestoneSeekProgress(
+  probeId: BodyId,
+  milestone: MissionMilestone,
+  endJd: number,
+): number {
+  if (
+    milestone.u <= 0 ||
+    milestone.u >= 1 ||
+    NON_FLYBY_MILESTONE_LABELS.has(milestone.shortLabel)
+  ) {
+    return milestone.u;
+  }
+
+  const durationSec = getMissionReplayDurationSec(probeId);
+  const leadU = 2.0 / durationSec;
+  const photos = getFlybyPhotosForProbe(probeId);
+  const matchingPhoto = photos.find((p) => Math.abs(p.triggerJd - milestone.jd) <= 10);
+  const anchorJd = matchingPhoto ? matchingPhoto.triggerJd : milestone.jd;
+  const anchorU = matchingPhoto
+    ? jdToReplayProgress(probeId, matchingPhoto.triggerJd, endJd)
+    : milestone.u;
+
+  let minSafeU = 0.001;
+  for (const p of photos) {
+    if (p.triggerJd < anchorJd - 0.5) {
+      const prevPhotoU = jdToReplayProgress(probeId, p.triggerJd, endJd);
+      minSafeU = Math.max(minSafeU, prevPhotoU + 0.002);
+    }
+  }
+
+  return Math.max(minSafeU, anchorU - leadU);
 }
 
 export function evaluateMissionReplay(

@@ -3,6 +3,7 @@ import { FLYBY_PHOTOS, getFlybyPhotosForProbe } from './flybyPhotos';
 import {
   evaluateMissionReplay,
   getActiveLaunchWindow,
+  getMilestoneSeekProgress,
   getMissionMilestones,
   getMissionReplayDurationSec,
   getMissionReplayEndJd,
@@ -104,5 +105,50 @@ describe('Mission Replay Non-Linear PCHIP Timeline', () => {
       const key = `../../public/${photo.imagePath}`;
       expect(assetModules).toHaveProperty(key);
     }
+
+    const audioModules = import.meta.glob('../../public/audio/*.m4a');
+    expect(audioModules).toHaveProperty('../../public/audio/nikon-slr-shutter.m4a');
+  });
+
+  it('seeks flyby timeline timestamps 2 seconds before the photo trigger without re-triggering earlier photos', () => {
+    const v1End = getMissionReplayEndJd('voyager-1', todayJd);
+    const v1Milestones = getMissionMilestones('voyager-1', v1End);
+    const v1Dur = getMissionReplayDurationSec('voyager-1');
+    const v1Photos = getFlybyPhotosForProbe('voyager-1');
+
+    const launchM = v1Milestones.find((m) => m.shortLabel === 'Launch')!;
+    const todayM = v1Milestones.find((m) => m.shortLabel === 'Today')!;
+    const moonM = v1Milestones.find((m) => m.shortLabel === 'Moon')!;
+    expect(getMilestoneSeekProgress('voyager-1', launchM, v1End)).toBe(launchM.u);
+    expect(getMilestoneSeekProgress('voyager-1', todayM, v1End)).toBe(todayM.u);
+    expect(getMilestoneSeekProgress('voyager-1', moonM, v1End)).toBe(moonM.u);
+
+    const saturnM = v1Milestones.find((m) => m.shortLabel === 'Saturn')!;
+    const saturnSeekU = getMilestoneSeekProgress('voyager-1', saturnM, v1End);
+    const saturnPhoto = v1Photos.find((p) => p.id === 'v1-saturn')!;
+    expect(saturnM.u - saturnSeekU).toBeCloseTo(2 / v1Dur, 5);
+    expect(evaluateMissionReplay('voyager-1', saturnSeekU, v1End).jd).toBeLessThan(
+      saturnPhoto.triggerJd,
+    );
+
+    const pbdM = v1Milestones.find((m) => m.shortLabel === 'Blue Dot')!;
+    const pbdSeekU = getMilestoneSeekProgress('voyager-1', pbdM, v1End);
+    const pbdPhoto = v1Photos.find((p) => p.id === 'v1-pale-blue-dot')!;
+    expect(pbdM.u - pbdSeekU).toBeCloseTo(2 / v1Dur, 5);
+    expect(evaluateMissionReplay('voyager-1', pbdSeekU, v1End).jd).toBeLessThan(
+      pbdPhoto.triggerJd,
+    );
+
+    // Cassini Titan milestone steps back safely without re-crossing earlier cassini-saturn photo
+    const casEnd = getMissionReplayEndJd('cassini-huygens', todayJd);
+    const casMilestones = getMissionMilestones('cassini-huygens', casEnd);
+    const casPhotos = getFlybyPhotosForProbe('cassini-huygens');
+    const titanM = casMilestones.find((m) => m.shortLabel === 'Titan')!;
+    const titanSeekU = getMilestoneSeekProgress('cassini-huygens', titanM, casEnd);
+    const casSaturnPhoto = casPhotos.find((p) => p.id === 'cassini-saturn')!;
+    const casTitanPhoto = casPhotos.find((p) => p.id === 'cassini-titan')!;
+    const seekJd = evaluateMissionReplay('cassini-huygens', titanSeekU, casEnd).jd;
+    expect(seekJd).toBeGreaterThan(casSaturnPhoto.triggerJd);
+    expect(seekJd).toBeLessThan(casTitanPhoto.triggerJd);
   });
 });

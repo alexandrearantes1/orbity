@@ -12,9 +12,10 @@ import type { BirthdayConfig } from '../astronomy/birthday';
 import { BODY_MAP, SPACECRAFT_BODIES } from '../astronomy/catalog';
 import { ASTRONOMICAL_EVENTS } from '../astronomy/ephemeris';
 import {
-  evaluateMissionReplay,
+  getMilestoneSeekProgress,
   getMissionMilestones,
   getMissionReplayDurationSec,
+  getMissionReplayEndJd,
   jdToReplayProgress,
 } from '../astronomy/missionReplay';
 import { dateToJulianDate, formatUtcDate } from '../astronomy/time';
@@ -38,7 +39,7 @@ interface TimeControlsProps {
   onStartMissionReplay: (probeId: BodyId) => void;
   onToggleTimeline: () => void;
   onScrubJd: (jd: number) => void;
-  onScrubReplayProgress: (u: number) => void;
+  onScrubReplayProgress: (u: number, probeId?: BodyId) => void;
   onSaveBirthday: (cfg: BirthdayConfig) => void;
   onLaunchToBirthday: (cfg: BirthdayConfig) => void;
   onClearBirthday: () => void;
@@ -121,16 +122,19 @@ export function TimeControls({
   let leftLabel = '';
   let rightLabel = '';
   let milestones: ReturnType<typeof getMissionMilestones> = [];
+  const replayEndJd = activeProbeId
+    ? getMissionReplayEndJd(activeProbeId, todayJd)
+    : todayJd;
 
   if (showScrubber && activeProbeId) {
-    milestones = getMissionMilestones(activeProbeId, todayJd);
+    milestones = getMissionMilestones(activeProbeId, replayEndJd);
     const u =
       missionReplayState?.probeId === activeProbeId
         ? missionReplayState.progress
-        : jdToReplayProgress(activeProbeId, jd, todayJd);
+        : jdToReplayProgress(activeProbeId, jd, replayEndJd);
     sliderValue = Math.round(u * 1000);
     leftLabel = `${BODY_MAP[activeProbeId]?.launchIso ?? 'Launch'}`;
-    rightLabel = 'Today';
+    rightLabel = activeProbeId === 'cassini-huygens' ? '2017-09-15' : 'Today';
   } else if (showScrubber) {
     let minJd = MIN_ERA_JD;
     let maxJd = MAX_ERA_JD;
@@ -150,12 +154,7 @@ export function TimeControls({
   const handleSliderChange = (rawVal: number) => {
     const frac = Math.max(0, Math.min(1, rawVal / 1000));
     if (activeProbeId) {
-      if (missionReplayState) {
-        onScrubReplayProgress(frac);
-      } else {
-        const frame = evaluateMissionReplay(activeProbeId, frac, todayJd);
-        onScrubJd(frame.jd);
-      }
+      onScrubReplayProgress(frac, activeProbeId);
       return;
     }
 
@@ -187,21 +186,23 @@ export function TimeControls({
 
             {activeProbeId ? (
               <div className="scrubber-milestones">
-                {milestones.map((m) => (
-                  <button
-                    key={m.shortLabel}
-                    type="button"
-                    className={`scrubber-chip ${
-                      Math.abs(sliderValue / 1000 - m.u) < 0.03 ? 'is-active' : ''
-                    }`}
-                    onClick={() =>
-                      missionReplayState ? onScrubReplayProgress(m.u) : onScrubJd(m.jd)
-                    }
-                    title={m.label}
-                  >
-                    {m.shortLabel}
-                  </button>
-                ))}
+                {milestones.map((m) => {
+                  const seekU = getMilestoneSeekProgress(activeProbeId, m, replayEndJd);
+                  const curU = sliderValue / 1000;
+                  const isActive =
+                    Math.abs(curU - m.u) < 0.03 || Math.abs(curU - seekU) < 0.025;
+                  return (
+                    <button
+                      key={m.shortLabel}
+                      type="button"
+                      className={`scrubber-chip ${isActive ? 'is-active' : ''}`}
+                      onClick={() => onScrubReplayProgress(seekU, activeProbeId)}
+                      title={m.label}
+                    >
+                      {m.shortLabel}
+                    </button>
+                  );
+                })}
               </div>
             ) : (
               <div className="scrubber-milestones">

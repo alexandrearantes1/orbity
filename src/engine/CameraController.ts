@@ -441,6 +441,15 @@ export class CameraController {
     this.replayProgress = Math.max(0, Math.min(1, u));
   }
 
+  public resumeMissionReplayView(probeId: BodyId, progressU: number): void {
+    this.idleDriftEnabled = false;
+    this.replayTrackProbeId = probeId;
+    this.replayProgress = Math.max(0, Math.min(1, progressU));
+    this.replayCameraAuto = true;
+    this.replayHoldFocusKm = null;
+    this.transition.active = false;
+  }
+
   public stopMissionReplayView(preserveFraming = false): void {
     if (preserveFraming) {
       this.replayHoldFocusKm = { ...this.currentFocusKm };

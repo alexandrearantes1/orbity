@@ -989,26 +989,80 @@ export class SpaceScene {
     );
   }
 
-  public setMissionReplayProgress(progressU: number): void {
-    if (!this.missionReplay) return;
+  public setMissionReplayProgress(progressU: number, probeId?: BodyId): void {
+    if (!this.missionReplay) {
+      if (!probeId) return;
+      const launchJd = getSpacecraftLaunchJd(probeId);
+      if (!BODY_MAP[probeId] || launchJd === null) return;
+
+      const endJd = getMissionReplayEndJd(probeId, dateToJulianDate(new Date()));
+      const durationSec = getMissionReplayDurationSec(probeId);
+      const initialLaunch = getActiveLaunchWindow(probeId, progressU);
+      this.activeLaunchVariantProbeId = initialLaunch ? initialLaunch.vehicleProbeId : probeId;
+      this.launchRocketRig.setVariant(getLaunchVehicleForProbe(this.activeLaunchVariantProbeId));
+
+      this.missionReplay = {
+        probeId,
+        progress: 0,
+        targetEndJd: endJd,
+        durationSec,
+        phaseLabel: '',
+        awaitingEarthFrame: false,
+        framingHoldSec: 0,
+        innerLabelsHidden: false,
+        shownPhotoIds: new Set<string>(),
+        photoHoldSec: 0,
+      };
+
+      if (!this.layers.orbits) {
+        this.setLayers({ ...this.layers, orbits: true });
+      }
+      if (progressU <= 0.001) {
+        this.cameraController.startMissionReplayView(
+          probeId,
+          24_000,
+          this.currentSnapshot,
+          (id) => this.getVisualPositionKm(id, this.currentSnapshot),
+          (id) => this.getVisualRadiusKm(id),
+          this.overviewBlend,
+        );
+      } else {
+        this.cameraController.resumeMissionReplayView(probeId, progressU);
+      }
+    }
+
     const clamped = Math.max(0, Math.min(1, progressU));
     const frame = evaluateMissionReplay(
       this.missionReplay.probeId,
       clamped,
       this.missionReplay.targetEndJd,
     );
+    this.paused = true;
+    this.timeSpeed = Math.max(1, Math.abs(this.timeSpeed));
     this.missionReplay.awaitingEarthFrame = false;
     this.missionReplay.progress = clamped;
     this.missionReplay.phaseLabel = frame.phaseLabel;
     this.missionReplay.photoHoldSec = 0;
-    const resetThreshold =
-      this.missionReplay.probeId === 'cassini-huygens' ? 0.54 : 0.36;
-    if (this.missionReplay.probeId !== 'parker-solar-probe' && clamped < resetThreshold) {
-      this.missionReplay.innerLabelsHidden = false;
+
+    const activeLaunch = getActiveLaunchWindow(this.missionReplay.probeId, clamped);
+    if (activeLaunch) {
+      this.activeLaunchVariantProbeId = activeLaunch.vehicleProbeId;
+      this.launchRocketRig.setVariant(getLaunchVehicleForProbe(activeLaunch.vehicleProbeId));
     }
+
+    const hideThreshold =
+      this.missionReplay.probeId === 'cassini-huygens' ? 0.56 : 0.4;
+    if (this.missionReplay.probeId === 'parker-solar-probe') {
+      this.missionReplay.innerLabelsHidden = false;
+    } else {
+      this.missionReplay.innerLabelsHidden = clamped >= hideThreshold;
+    }
+
     for (const p of getFlybyPhotosForProbe(this.missionReplay.probeId)) {
       if (p.triggerJd > frame.jd) {
         this.missionReplay.shownPhotoIds.delete(p.id);
+      } else {
+        this.missionReplay.shownPhotoIds.add(p.id);
       }
     }
     this.callbacks.onFlybyPhoto?.(null);
