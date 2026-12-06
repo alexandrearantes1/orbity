@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { AU_KM, C_KM_S } from './constants';
 import { evaluateSystem, getBodyPositionKm } from './ephemeris';
 import {
+  CASSINI_EGA_JD,
+  CASSINI_END_JD,
+  CASSINI_JGA_JD,
+  CASSINI_LAUNCH_JD,
+  CASSINI_SOI_JD,
+  CASSINI_V1_JD,
+  CASSINI_V2_JD,
   DEPLOY_LAUNCH_T,
   EARTH_DEPARTURE_HOURS,
   EARTH_HANDOFF_DIST_KM,
@@ -196,7 +203,13 @@ describe('Deep Space Probes (Voyagers, New Horizons, Parker Solar Probe)', () =>
   });
 
   it('launches strictly 90 deg perpendicular at tau=0, immediately turns into trajectory, and starts line at deploy', () => {
-    const probes = ['voyager-1', 'voyager-2', 'new-horizons', 'parker-solar-probe'] as const;
+    const probes = [
+      'voyager-1',
+      'voyager-2',
+      'new-horizons',
+      'parker-solar-probe',
+      'cassini-huygens',
+    ] as const;
     for (const id of probes) {
       const launchJd = getSpacecraftLaunchJd(id)!;
       const deployJd = getSpacecraftDeployJd(id)!;
@@ -346,5 +359,65 @@ describe('Deep Space Probes (Voyagers, New Horizons, Parker Solar Probe)', () =>
         ),
       ).toBeLessThan(1e-3);
     }
+  });
+
+  it('routes Cassini–Huygens across VVEJGA waypoints into a shrinking Saturn tour & 2017 Grand Finale', () => {
+    const g = (pId: Parameters<typeof getBodyPositionKm>[0], t: number) =>
+      getBodyPositionKm(pId, t);
+
+    // Exact flyby alignment along VVEJGA milestones
+    const distBetween = (jd: number, body: Parameters<typeof getBodyPositionKm>[0]) => {
+      const p = getSpacecraftPositionKm('cassini-huygens', jd, g);
+      const b = g(body, jd);
+      return Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z);
+    };
+
+    expect(distBetween(CASSINI_V1_JD, 'venus')).toBeLessThan(5_000);
+    expect(distBetween(CASSINI_V2_JD, 'venus')).toBeLessThan(5_000);
+    expect(distBetween(CASSINI_EGA_JD, 'earth')).toBeLessThan(5_000);
+    expect(distBetween(CASSINI_JGA_JD, 'jupiter')).toBeLessThan(20_000);
+
+    // Check heliocentric VVEJGA bounds (never plunges near Sun; reaches ~1.5 AU excursion between V1 & V2)
+    let minR = Infinity;
+    let maxV1V2R = 0;
+    for (let t = CASSINI_LAUNCH_JD + 1; t <= CASSINI_SOI_JD; t += 10) {
+      const p = getSpacecraftPositionKm('cassini-huygens', t, g);
+      const rAu = Math.hypot(p.x, p.y, p.z) / AU_KM;
+      if (rAu < minR) minR = rAu;
+      if (t >= CASSINI_V1_JD && t <= CASSINI_V2_JD && rAu > maxV1V2R) {
+        maxV1V2R = rAu;
+      }
+    }
+    expect(minR).toBeGreaterThanOrEqual(0.65);
+    expect(maxV1V2R).toBeGreaterThan(1.4);
+
+    // Continuous C0 join across Saturn SOI (2004-07-01)
+    const preSoi = getSpacecraftPositionKm('cassini-huygens', CASSINI_SOI_JD - 0.01, g);
+    const postSoi = getSpacecraftPositionKm('cassini-huygens', CASSINI_SOI_JD + 0.01, g);
+    expect(
+      Math.hypot(postSoi.x - preSoi.x, postSoi.y - preSoi.y, postSoi.z - preSoi.z),
+    ).toBeLessThan(50_000);
+
+    // Orbit captures near Saturn (~1M km) and plunges to ~61k km on Grand Finale (2017-09-15)
+    expect(distBetween(CASSINI_SOI_JD, 'saturn')).toBeGreaterThan(800_000);
+    expect(distBetween(CASSINI_SOI_JD, 'saturn')).toBeLessThan(1_200_000);
+    expect(distBetween(CASSINI_END_JD, 'saturn')).toBeLessThan(70_000);
+
+    const pts = sampleSpacecraftTrajectoryKm('cassini-huygens', CASSINI_END_JD, g);
+    expect(pts.length).toBeGreaterThan(300);
+    expect(pts.length).toBeLessThan(720);
+    const last = pts[pts.length - 1];
+    const finalePos = getSpacecraftPositionKm('cassini-huygens', CASSINI_END_JD, g);
+    expect(
+      Math.hypot(last.x - finalePos.x, last.y - finalePos.y, last.z - finalePos.z),
+    ).toBeLessThan(1e-3);
+  });
+
+  it('places Voyager 1 near ~40.5 AU at the Feb 14, 1990 Pale Blue Dot moment', () => {
+    const pbdJd = dateToJulianDate(new Date('1990-02-14T04:48:00Z'));
+    const snap = evaluateSystem(pbdJd);
+    const v1Au = snap.bodies['voyager-1'].distanceToSunKm / AU_KM;
+    expect(v1Au).toBeGreaterThan(35);
+    expect(v1Au).toBeLessThan(46);
   });
 });

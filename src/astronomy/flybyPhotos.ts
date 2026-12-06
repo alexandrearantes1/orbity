@@ -34,6 +34,16 @@ export const FLYBY_PHOTOS: FlybyPhotoEvent[] = [
     imagePath: 'flyby-photos/v1-saturn.jpg',
     triggerJd: dateToJulianDate(new Date('1980-11-12T23:46:00Z')),
   },
+  {
+    id: 'v1-pale-blue-dot',
+    probeId: 'voyager-1',
+    targetName: 'Earth · 40.5 AU',
+    title: 'Pale Blue Dot — Family Portrait of Earth',
+    dateLabel: 'Feb 14, 1990',
+    credit: 'NASA / JPL Voyager 1 (PIA23645)',
+    imagePath: 'flyby-photos/v1-pale-blue-dot.jpg',
+    triggerJd: dateToJulianDate(new Date('1990-02-14T04:48:00Z')),
+  },
 
   // Voyager 2 (Jupiter, Saturn, Uranus, Neptune)
   {
@@ -129,6 +139,58 @@ export const FLYBY_PHOTOS: FlybyPhotoEvent[] = [
     credit: 'NASA / JHUAPL / NRL WISPR (SVS 14865)',
     imagePath: 'flyby-photos/psp-sun.jpg',
     triggerJd: dateToJulianDate(new Date('2024-12-24T11:53:00Z')),
+  },
+
+  // Cassini–Huygens (Jupiter, Saturn, Titan Landing, Enceladus Plumes, The Day the Earth Smiled)
+  {
+    id: 'cassini-jupiter',
+    probeId: 'cassini-huygens',
+    targetName: 'Jupiter',
+    title: 'True-Color Portrait & Great Red Spot',
+    dateLabel: 'Dec 29, 2000',
+    credit: 'NASA / JPL / Space Science Institute (PIA04866)',
+    imagePath: 'flyby-photos/cassini-jupiter.jpg',
+    triggerJd: dateToJulianDate(new Date('2000-12-30T10:05:00Z')),
+  },
+  {
+    id: 'cassini-saturn',
+    probeId: 'cassini-huygens',
+    targetName: 'Saturn',
+    title: 'Natural-Color Saturn & Ring Shadows',
+    dateLabel: 'Oct 6, 2004',
+    credit: 'NASA / JPL / Space Science Institute (PIA06193)',
+    imagePath: 'flyby-photos/cassini-saturn.jpg',
+    triggerJd: dateToJulianDate(new Date('2004-10-06T12:00:00Z')),
+  },
+  {
+    id: 'cassini-titan',
+    probeId: 'cassini-huygens',
+    targetName: 'Titan',
+    title: 'Huygens First Surface View of Titan',
+    dateLabel: 'Jan 14, 2005',
+    credit: 'NASA / JPL / ESA / Univ. of Arizona (PIA07232)',
+    imagePath: 'flyby-photos/cassini-titan.jpg',
+    triggerJd: dateToJulianDate(new Date('2005-01-14T12:38:00Z')),
+  },
+  {
+    id: 'cassini-enceladus',
+    probeId: 'cassini-huygens',
+    targetName: 'Enceladus',
+    title: 'Cryovolcanic Water-Ice Plumes Erupting',
+    dateLabel: 'Nov 21, 2009',
+    credit: 'NASA / JPL / Space Science Institute (PIA11688)',
+    imagePath: 'flyby-photos/cassini-enceladus.jpg',
+    triggerJd: dateToJulianDate(new Date('2009-11-21T02:10:00Z')),
+  },
+  {
+    id: 'cassini-earth-smiled',
+    probeId: 'cassini-huygens',
+    targetName: 'Saturn & Earth',
+    title: 'The Day the Earth Smiled — Backlit Rings',
+    dateLabel: 'Jul 19, 2013',
+    credit: 'NASA / JPL-Caltech / SSI (PIA17172)',
+    imagePath: 'flyby-photos/cassini-earth-smiled.jpg',
+    triggerJd: dateToJulianDate(new Date('2013-07-19T21:30:00Z')),
   },
 ];
 

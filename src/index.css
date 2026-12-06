@@ -1507,3 +1507,166 @@ body,
     transform: scaleX(0);
   }
 }
+
+/* ============================================================
+   Ludic Welcome Birthday Boarding Pass Modal
+   ============================================================ */
+
+.welcome-bday-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at 50% 45%, rgba(9, 14, 28, 0.56), rgba(3, 6, 14, 0.78));
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  animation: orbity-welcome-fade 0.3s ease-out forwards;
+}
+
+@keyframes orbity-welcome-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.welcome-bday-card {
+  position: relative;
+  width: min(440px, 100%);
+  padding: 24px 24px 22px;
+  border-radius: 18px;
+  border: 1px solid rgba(251, 191, 36, 0.34);
+  background: linear-gradient(
+    160deg,
+    rgba(13, 20, 38, 0.94) 0%,
+    rgba(7, 11, 22, 0.96) 100%
+  );
+  box-shadow:
+    0 28px 70px rgba(0, 0, 0, 0.78),
+    0 0 0 1px rgba(255, 255, 255, 0.05) inset,
+    0 0 38px rgba(251, 191, 36, 0.12);
+  color: var(--text-primary);
+  animation: orbity-welcome-pop 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes orbity-welcome-pop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.welcome-bday-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.55);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.welcome-bday-close:hover {
+  color: var(--text-primary);
+  border-color: rgba(148, 163, 184, 0.45);
+  background: rgba(30, 41, 59, 0.75);
+}
+
+.welcome-bday-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-right: 30px;
+  margin-bottom: 10px;
+}
+
+.welcome-bday-pass {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: #fbbf24;
+  text-transform: uppercase;
+}
+
+.welcome-bday-opt-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #bae6fd;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.welcome-bday-title {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.24;
+  letter-spacing: -0.015em;
+  color: #f8fafc;
+}
+
+.welcome-bday-copy {
+  margin: 0 0 16px;
+  font-size: 12.8px;
+  line-height: 1.52;
+  color: var(--text-secondary);
+}
+
+.welcome-bday-form {
+  gap: 11px;
+}
+
+.welcome-bday-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.welcome-bday-launch {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+
+.welcome-bday-launch:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.welcome-bday-skip {
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 12px;
+  text-align: center;
+}

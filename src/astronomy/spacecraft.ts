@@ -103,12 +103,15 @@ const SPACECRAFT_CONFIGS: Record<string, SpacecraftTrajectoryConfig> = {
 };
 
 export function isSpacecraftId(id: BodyId): boolean {
-  return id in SPACECRAFT_CONFIGS || id === 'parker-solar-probe';
+  return id in SPACECRAFT_CONFIGS || id === 'parker-solar-probe' || id === 'cassini-huygens';
 }
 
 export function getSpacecraftLaunchJd(id: BodyId): number | null {
   if (id === 'parker-solar-probe') {
     return PARKER_LAUNCH_JD;
+  }
+  if (id === 'cassini-huygens') {
+    return CASSINI_LAUNCH_JD;
   }
   return SPACECRAFT_CONFIGS[id]?.launchJd ?? null;
 }
@@ -122,6 +125,9 @@ export interface LaunchPadCoords {
 export function getSpacecraftLaunchPadCoords(id: BodyId): LaunchPadCoords {
   if (id === 'parker-solar-probe') {
     return { latDeg: 28.532, lonDeg: -80.565, siteName: 'Cape Canaveral SLC-37B, Florida' };
+  }
+  if (id === 'cassini-huygens') {
+    return { latDeg: 28.562, lonDeg: -80.577, siteName: 'Cape Canaveral SLC-40, Florida' };
   }
   if (id === 'new-horizons') {
     return { latDeg: 28.583, lonDeg: -80.583, siteName: 'Cape Canaveral SLC-41, Florida' };
@@ -180,7 +186,9 @@ export function getSpacecraftDepartureDir(
   const basePos =
     id === 'parker-solar-probe'
       ? getParkerBasePositionKm(refSampleJd, getPlanetPos)
-      : evalOuterSpacecraftBaseKm(id, refSampleJd, getPlanetPos);
+      : id === 'cassini-huygens'
+        ? getCassiniBasePositionKm(refSampleJd, getPlanetPos)
+        : evalOuterSpacecraftBaseKm(id, refSampleJd, getPlanetPos);
   return normVec(subVec(basePos, getPlanetPos('earth', refSampleJd)));
 }
 
@@ -218,7 +226,10 @@ export function evalLaunchAscentVecKm(
       : normVec({ x: e1.z, y: 0, z: -e1.x });
 
   const turnEnd = 0.68;
-  const vTurnBase = (1_800 + phi * 4_400) / turnEnd;
+  const vTurnBase = (1_800 + phi * 3_600) / turnEnd;
+  const obtuseGain = 1.7 * smoothstep01(1.35, 2.75, phi);
+  const vEndTurn =
+    vTurnBase * 1.65 * (1 + obtuseGain * Math.pow(Math.sin(Math.min(Math.PI, phi)), 2));
 
   const integrateTo = (sEnd: number, straightGain: number): { x: number; y: number } => {
     let x = 6_390;
@@ -229,9 +240,10 @@ export function evalLaunchAscentVecKm(
     for (let i = 0; i < steps; i++) {
       const u = (i + 0.5) * ds;
       const psi = phi * smoothstep01(0, turnEnd, u);
-      const accelTurn = 0.35 + 1.3 * (u / turnEnd);
-      const vTurn = vTurnBase * Math.min(1.65, accelTurn);
-      const v = u <= turnEnd ? vTurn : vTurn + straightGain * smoothstep01(turnEnd, 1.0, u);
+      const q = Math.min(1, u / turnEnd);
+      const limbBoost = 1 + obtuseGain * Math.pow(Math.sin(Math.min(Math.PI, psi)), 2);
+      const vTurn = vTurnBase * Math.min(1.65, 0.35 + 1.3 * q) * limbBoost;
+      const v = u <= turnEnd ? vTurn : vEndTurn + straightGain * smoothstep01(turnEnd, 1.0, u);
       x += v * Math.cos(psi) * ds;
       y += v * Math.sin(psi) * ds;
     }
@@ -240,7 +252,7 @@ export function evalLaunchAscentVecKm(
 
   // Solve straightGain analytically so |P(1.0)| === EARTH_HANDOFF_DIST_KM (29,000 km)
   const pTurn = integrateTo(turnEnd, 0);
-  const baseStraightDist = vTurnBase * 1.65 * (1 - turnEnd);
+  const baseStraightDist = vEndTurn * (1 - turnEnd);
   const xBaseEnd = pTurn.x + baseStraightDist * Math.cos(phi);
   const yBaseEnd = pTurn.y + baseStraightDist * Math.sin(phi);
   const bProj = xBaseEnd * Math.cos(phi) + yBaseEnd * Math.sin(phi);
@@ -391,6 +403,15 @@ export function getSpacecraftPositionKm(
       getPlanetPos,
     );
   }
+  if (id === 'cassini-huygens') {
+    return evalWithEarthDepartureEnvelope(
+      id,
+      jd,
+      CASSINI_LAUNCH_JD,
+      (tJd) => getCassiniBasePositionKm(tJd, getPlanetPos),
+      getPlanetPos,
+    );
+  }
   const cfg = SPACECRAFT_CONFIGS[id];
   if (!cfg) return { x: 0, y: 0, z: 0 };
   return evalWithEarthDepartureEnvelope(
@@ -526,6 +547,9 @@ export function sampleSpacecraftTrajectoryKm(
 ): Vec3[] {
   if (id === 'parker-solar-probe') {
     return sampleParkerTrajectoryKm(currentJd, getPlanetPos);
+  }
+  if (id === 'cassini-huygens') {
+    return sampleCassiniTrajectoryKm(currentJd, getPlanetPos);
   }
   const cfg = SPACECRAFT_CONFIGS[id];
   if (!cfg) return [];
@@ -919,4 +943,249 @@ function sampleParkerTrajectoryKm(
   }
 
   return pts;
+}
+
+export const CASSINI_LAUNCH_JD = dateToJulianDate(new Date('1997-10-15T08:43:00Z'));
+export const CASSINI_V1_JD = dateToJulianDate(new Date('1998-04-26T13:44:00Z'));
+export const CASSINI_V2_JD = dateToJulianDate(new Date('1999-06-24T20:30:00Z'));
+export const CASSINI_EGA_JD = dateToJulianDate(new Date('1999-08-18T03:28:00Z'));
+export const CASSINI_JGA_JD = dateToJulianDate(new Date('2000-12-30T10:05:00Z'));
+export const CASSINI_SOI_JD = dateToJulianDate(new Date('2004-07-01T02:48:00Z'));
+export const CASSINI_END_JD = dateToJulianDate(new Date('2017-09-15T11:55:00Z'));
+
+const SATURN_AXIAL_TILT_DEG = 26.73;
+
+/**
+ * Local Saturn-relative position (km, Three.js Y-up rotated to Saturn's 26.73° equatorial plane)
+ * covering Saturn Orbit Insertion (2004-07-01) through Grand Finale entry (2017-09-15).
+ */
+export function getCassiniSaturnOffsetKm(jd: number): Vec3 {
+  if (jd <= CASSINI_SOI_JD) {
+    // Same evaluation as tau=0 so VVEJGA arrival matches Saturn Orbit Insertion continuously
+    return evalCassiniSaturnTauOffsetKm(0);
+  }
+  if (jd <= CASSINI_END_JD) {
+    const tau = (jd - CASSINI_SOI_JD) / (CASSINI_END_JD - CASSINI_SOI_JD);
+    return evalCassiniSaturnTauOffsetKm(tau);
+  }
+  // Grand Finale atmospheric vaporization: gently settle inside Saturn over 1.2 days
+  const postFade = cosineFadeOut((jd - CASSINI_END_JD) / 1.2);
+  return scaleVec(evalCassiniSaturnTauOffsetKm(1), postFade);
+}
+
+function evalCassiniSaturnTauOffsetKm(tau: number): Vec3 {
+  const clampedTau = Math.max(0, Math.min(1, tau));
+  // ~9.5 visual orbits across 13.2 years, accelerating softly into the ring-plane Grand Finale
+  const theta = 0.45 + TWO_PI * (7.2 * clampedTau + 2.3 * clampedTau * clampedTau);
+  // Precessing node creates clear rosette petals rather than overlapping identical ellipses
+  const node = 0.35 + 1.9 * clampedTau;
+  // Inclination rises from near-equatorial moon/ring tours (~10°) to steep polar passes (~58°)
+  const incRad = (10 + 48 * smoothstep01(0.18, 0.9, clampedTau)) * DEG2RAD;
+
+  // Apoapsis tightens from inside Titan's orbit (~980,000 km) to the inner icy moons (~310,000 km)
+  const baseRadiusKm = 980_000 - 670_000 * smoothstep01(0.0, 0.92, clampedTau);
+  // Mild eccentricity breathing without ever clipping Saturn's main rings (72k–137k km) before Finale
+  const eccFactor = 1 - 0.19 * Math.cos(theta - 0.8);
+  let rKm = Math.max(158_000, baseRadiusKm * eccFactor);
+
+  // Grand Finale dive (last 6% of Saturn tour): plunge inside inner rings to cloud tops (~61,200 km)
+  if (clampedTau > 0.94) {
+    const diveU = smoothstep01(0.94, 1.0, clampedTau);
+    rKm = rKm * (1 - diveU) + 61_200 * diveU;
+  }
+
+  const xOrb = rKm * Math.cos(theta);
+  const zOrb = -rKm * Math.sin(theta);
+
+  // Tilt orbital plane by inclination incRad and precess around Saturn's spin axis
+  const yInc = -zOrb * Math.sin(incRad);
+  const zInc = zOrb * Math.cos(incRad);
+  const cosN = Math.cos(node);
+  const sinN = Math.sin(node);
+  const localEquatorial: Vec3 = {
+    x: xOrb * cosN + zInc * sinN,
+    y: yInc,
+    z: -xOrb * sinN + zInc * cosN,
+  };
+  return rotateByObliquityX(localEquatorial, SATURN_AXIAL_TILT_DEG);
+}
+
+interface CassiniHelioLeg {
+  startJd: number;
+  endJd: number;
+  startBody: BodyId;
+  endBody: BodyId;
+  /** Peak radial bow in AU (e.g. V1->V2 deep-space excursion to ~1.56 AU) */
+  radialBowAu: number;
+  lonShape: 'inward-assist' | 'aphelion-slow' | 'slingshot-out' | 'jupiter-climb' | 'outer-cruise';
+}
+
+const CASSINI_HELIO_LEGS: CassiniHelioLeg[] = [
+  // 1) Launch (Oct 15, 1997) -> Venus 1 (Apr 26, 1998)
+  {
+    startJd: CASSINI_LAUNCH_JD,
+    endJd: CASSINI_V1_JD,
+    startBody: 'earth',
+    endBody: 'venus',
+    radialBowAu: -0.055,
+    lonShape: 'inward-assist',
+  },
+  // 2) Venus 1 (Apr 26, 1998) -> Venus 2 (Jun 24, 1999): ~1.55 AU deep-space aphelion loop
+  {
+    startJd: CASSINI_V1_JD,
+    endJd: CASSINI_V2_JD,
+    startBody: 'venus',
+    endBody: 'venus',
+    radialBowAu: 0.82,
+    lonShape: 'aphelion-slow',
+  },
+  // 3) Venus 2 (Jun 24, 1999) -> Earth Flyby (Aug 18, 1999)
+  {
+    startJd: CASSINI_V2_JD,
+    endJd: CASSINI_EGA_JD,
+    startBody: 'venus',
+    endBody: 'earth',
+    radialBowAu: 0.0,
+    lonShape: 'slingshot-out',
+  },
+  // 4) Earth Flyby (Aug 18, 1999) -> Jupiter Flyby (Dec 30, 2000)
+  {
+    startJd: CASSINI_EGA_JD,
+    endJd: CASSINI_JGA_JD,
+    startBody: 'earth',
+    endBody: 'jupiter',
+    radialBowAu: 0.0,
+    lonShape: 'jupiter-climb',
+  },
+  // 5) Jupiter Flyby (Dec 30, 2000) -> Saturn SOI (Jul 1, 2004)
+  {
+    startJd: CASSINI_JGA_JD,
+    endJd: CASSINI_SOI_JD,
+    startBody: 'jupiter',
+    endBody: 'saturn',
+    radialBowAu: 0.0,
+    lonShape: 'outer-cruise',
+  },
+];
+
+function getCassiniBasePositionKm(
+  jd: number,
+  getPlanetPos: (planetId: BodyId, tJd: number) => Vec3,
+): Vec3 {
+  if (jd <= CASSINI_LAUNCH_JD) {
+    return getPlanetPos('earth', jd);
+  }
+
+  if (jd >= CASSINI_SOI_JD) {
+    return addVec(getPlanetPos('saturn', jd), getCassiniSaturnOffsetKm(jd));
+  }
+
+  let leg = CASSINI_HELIO_LEGS[0];
+  for (const candidate of CASSINI_HELIO_LEGS) {
+    if (jd >= candidate.startJd && jd <= candidate.endJd) {
+      leg = candidate;
+      break;
+    }
+  }
+
+  const p0 = getPlanetPos(leg.startBody, leg.startJd);
+  const rawP1 = getPlanetPos(leg.endBody, leg.endJd);
+  // Join Saturn SOI at its initial orbit offset so arrival has 0 km discontinuity
+  const p1 =
+    leg.endJd === CASSINI_SOI_JD ? addVec(rawP1, evalCassiniSaturnTauOffsetKm(0)) : rawP1;
+
+  const r0 = Math.hypot(p0.x, p0.z);
+  const r1 = Math.hypot(p1.x, p1.z);
+  const lon0 = eclipticLonFromThreeYUp(p0);
+  const lon1 = eclipticLonFromThreeYUp(p1);
+  let dLon = normalizeRad(lon1 - lon0);
+  if (dLon < 0.05) {
+    dLon += TWO_PI;
+  }
+
+  const u = Math.max(0, Math.min(1, (jd - leg.startJd) / (leg.endJd - leg.startJd)));
+
+  let rKm: number;
+  let lonRad: number;
+  switch (leg.lonShape) {
+    case 'inward-assist':
+      rKm = r0 + (r1 - r0) * (0.68 * u + 0.32 * u * u) + leg.radialBowAu * AU_KM * Math.sin(Math.PI * u);
+      lonRad = lon0 + dLon * (0.72 * u + 0.28 * u * u);
+      break;
+    case 'aphelion-slow':
+      rKm = r0 + (r1 - r0) * u + leg.radialBowAu * AU_KM * Math.sin(Math.PI * u);
+      lonRad = lon0 + dLon * (u + (0.14 * Math.sin(TWO_PI * u)) / TWO_PI);
+      break;
+    case 'slingshot-out':
+      rKm = r0 + (r1 - r0) * (1.22 * u - 0.22 * u * u);
+      lonRad = lon0 + dLon * (1.16 * u - 0.16 * u * u);
+      break;
+    case 'jupiter-climb':
+      rKm = r0 + (r1 - r0) * (1 - Math.pow(1 - u, 1.4));
+      lonRad = lon0 + dLon * (1 - Math.pow(1 - u, 1.55));
+      break;
+    case 'outer-cruise':
+      rKm = r0 + (r1 - r0) * (1.24 * u - 0.24 * u * u);
+      lonRad = lon0 + dLon * (1.2 * u - 0.2 * u * u);
+      break;
+  }
+
+  // Respect heliocentric VVEJGA minimum orbital radius (~0.66 AU perihelion near Venus)
+  rKm = Math.max(0.66 * AU_KM, rKm);
+  const y = p0.y + (p1.y - p0.y) * smoothstep01(0, 1, u);
+  return {
+    x: rKm * Math.cos(lonRad),
+    y,
+    z: -rKm * Math.sin(lonRad),
+  };
+}
+
+function sampleCassiniTrajectoryKm(
+  currentJd: number,
+  getPlanetPos: (planetId: BodyId, tJd: number) => Vec3,
+): Vec3[] {
+  const deployJd = getSpacecraftDeployJd('cassini-huygens')!;
+  if (currentJd < deployJd) {
+    return [];
+  }
+
+  const checkpointsSet = new Set<number>([deployJd]);
+  const launchHandoffJd = CASSINI_LAUNCH_JD + EARTH_DEPARTURE_HOURS / 24;
+  for (const frac of [0.25, 0.5, 0.75, 1.0]) {
+    const t = CASSINI_LAUNCH_JD + (launchHandoffJd - CASSINI_LAUNCH_JD) * frac;
+    if (t > deployJd && t < currentJd) checkpointsSet.add(t);
+  }
+  for (const offset of [0.35, 1.0, 3.0, 8.0]) {
+    const t = CASSINI_LAUNCH_JD + offset;
+    if (t > deployJd && t < currentJd) checkpointsSet.add(t);
+  }
+
+  // Sample VVEJGA heliocentric arc up to Saturn SOI (or currentJd if earlier)
+  const helioEnd = Math.min(currentJd, CASSINI_SOI_JD);
+  const helioStart = Math.min(helioEnd, CASSINI_LAUNCH_JD + 10.0);
+  const helioSteps = currentJd <= CASSINI_SOI_JD ? 180 : 140;
+  if (helioEnd > helioStart) {
+    for (let i = 0; i <= helioSteps; i++) {
+      const t = helioStart + ((helioEnd - helioStart) * i) / helioSteps;
+      if (t > deployJd && t < currentJd) checkpointsSet.add(t);
+    }
+  }
+  for (const wp of [CASSINI_V1_JD, CASSINI_V2_JD, CASSINI_EGA_JD, CASSINI_JGA_JD, CASSINI_SOI_JD]) {
+    if (wp > deployJd && wp < currentJd) checkpointsSet.add(wp);
+  }
+
+  // Dense Saturn-tour orbital loop sampling (up to ~480 vertices) so the 9.5 shrinking
+  // inclined orbits around Saturn curve smoothly without jagged polygon edges
+  if (currentJd > CASSINI_SOI_JD) {
+    const saturnTourEnd = Math.min(currentJd, CASSINI_END_JD);
+    const saturnSteps = 460;
+    for (let i = 1; i <= saturnSteps; i++) {
+      const t = CASSINI_SOI_JD + ((saturnTourEnd - CASSINI_SOI_JD) * i) / saturnSteps;
+      if (t <= currentJd) checkpointsSet.add(t);
+    }
+  }
+
+  checkpointsSet.add(currentJd);
+  const sortedJds = Array.from(checkpointsSet).sort((a, b) => a - b);
+  return sortedJds.map((t) => getSpacecraftPositionKm('cassini-huygens', t, getPlanetPos));
 }

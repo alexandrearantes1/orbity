@@ -52,7 +52,7 @@ export class OrbitLinesManager {
       const isPlanet = def.parentId === 'sun' && !isSpacecraft;
       const railCount = isSpacecraft ? 180 : isPlanet ? 256 : 120;
       const maxVertices =
-        def.id === 'parker-solar-probe'
+        def.id === 'parker-solar-probe' || def.id === 'cassini-huygens'
           ? 720
           : isSpacecraft
             ? 560

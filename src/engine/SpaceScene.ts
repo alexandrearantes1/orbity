@@ -10,10 +10,12 @@ import {
   evaluateMissionReplay,
   getActiveLaunchWindow,
   getMissionReplayDurationSec,
+  getMissionReplayEndJd,
   jdToReplayProgress,
 } from '../astronomy/missionReplay';
 import { getFlybyPhotosForProbe, type FlybyPhotoEvent } from '../astronomy/flybyPhotos';
 import {
+  CASSINI_END_JD,
   DEPLOY_LAUNCH_T,
   EARTH_DEPARTURE_HOURS,
   evalLaunchAscentVecKm,
@@ -44,6 +46,7 @@ import {
 import { OrbitLinesManager } from './OrbitLines';
 import { createSolarGlowTexture } from './proceduralTextures';
 import {
+  createCassiniHuygensModel,
   createNewHorizonsModel,
   createParkerSolarProbeModel,
   createVoyagerModel,
@@ -459,11 +462,13 @@ export class SpaceScene {
       if (def.id === 'sun' || def.id === 'earth' || def.id === 'moon') continue;
       if (def.kind === 'spacecraft') {
         const bundle =
-          def.spacecraftModel === 'parker-solar-probe'
-            ? createParkerSolarProbeModel()
-            : def.spacecraftModel === 'new-horizons'
-              ? createNewHorizonsModel()
-              : createVoyagerModel(def.spacecraftModel === 'voyager-2' ? 2 : 1);
+          def.spacecraftModel === 'cassini-huygens'
+            ? createCassiniHuygensModel()
+            : def.spacecraftModel === 'parker-solar-probe'
+              ? createParkerSolarProbeModel()
+              : def.spacecraftModel === 'new-horizons'
+                ? createNewHorizonsModel()
+                : createVoyagerModel(def.spacecraftModel === 'voyager-2' ? 2 : 1);
         this.scene.add(bundle.group);
         this.spacecraftRigs.set(def.id, { def, bundle });
         continue;
@@ -934,7 +939,7 @@ export class SpaceScene {
     const launchJd = getSpacecraftLaunchJd(probeId);
     if (!def || launchJd === null) return;
 
-    const endJd = dateToJulianDate(new Date());
+    const endJd = getMissionReplayEndJd(probeId, dateToJulianDate(new Date()));
     const durationSec = getMissionReplayDurationSec(probeId);
     const frame0 = evaluateMissionReplay(probeId, 0, endJd);
     const waitLabel = 'Framing Earth Launch Site…';
@@ -996,7 +1001,9 @@ export class SpaceScene {
     this.missionReplay.progress = clamped;
     this.missionReplay.phaseLabel = frame.phaseLabel;
     this.missionReplay.photoHoldSec = 0;
-    if (this.missionReplay.probeId !== 'parker-solar-probe' && clamped < 0.36) {
+    const resetThreshold =
+      this.missionReplay.probeId === 'cassini-huygens' ? 0.54 : 0.36;
+    if (this.missionReplay.probeId !== 'parker-solar-probe' && clamped < resetThreshold) {
       this.missionReplay.innerLabelsHidden = false;
     }
     for (const p of getFlybyPhotosForProbe(this.missionReplay.probeId)) {
@@ -1102,6 +1109,12 @@ export class SpaceScene {
   }
 
   private getActiveParentPlanetId(): BodyId | null {
+    if (
+      this.missionReplay?.probeId === 'cassini-huygens' &&
+      this.missionReplay.progress >= 0.72
+    ) {
+      return 'saturn';
+    }
     const preset = this.cameraController.activePreset;
     if (preset === 'earth-moon') return 'earth';
     if (
@@ -1377,7 +1390,11 @@ export class SpaceScene {
       !this.missionReplay.innerLabelsHidden
     ) {
       const probeDistSun = snap.bodies[this.missionReplay.probeId]?.distanceToSunKm ?? 0;
-      if (this.missionReplay.progress >= 0.4 || probeDistSun > 2.2 * AU_KM) {
+      const shouldHide =
+        this.missionReplay.probeId === 'cassini-huygens'
+          ? this.missionReplay.progress >= 0.56 && probeDistSun > 2.2 * AU_KM
+          : this.missionReplay.progress >= 0.4 || probeDistSun > 2.2 * AU_KM;
+      if (shouldHide) {
         this.missionReplay.innerLabelsHidden = true;
       }
     }
@@ -1575,6 +1592,14 @@ export class SpaceScene {
         bundle.group.visible = false;
         continue;
       }
+      if (
+        def.id === 'cassini-huygens' &&
+        this.simJd > CASSINI_END_JD + 1.5 &&
+        this.missionReplay?.probeId !== 'cassini-huygens'
+      ) {
+        bundle.group.visible = false;
+        continue;
+      }
       const rU = this.getVisualRadiusKm(def.id) * KM_TO_UNIT;
       toScenePos(snap.bodies[def.id].positionKm, bundle.group.position);
 
@@ -1680,6 +1705,13 @@ export class SpaceScene {
         if (d.kind === 'spacecraft') {
           const launchJd = getSpacecraftLaunchJd(d.id);
           if (launchJd !== null && this.simJd < launchJd) return false;
+          if (
+            d.id === 'cassini-huygens' &&
+            this.simJd > CASSINI_END_JD + 1.5 &&
+            this.missionReplay?.probeId !== 'cassini-huygens'
+          ) {
+            return false;
+          }
           if (
             activeLaunch &&
             activeLaunch.vehicleProbeId === d.id &&

@@ -1,5 +1,5 @@
 import { SECONDS_PER_DAY } from './constants';
-import { EARTH_DEPARTURE_HOURS } from './spacecraft';
+import { CASSINI_END_JD, CASSINI_LAUNCH_JD, EARTH_DEPARTURE_HOURS } from './spacecraft';
 import { dateToJulianDate } from './time';
 import type { BodyId } from './types';
 
@@ -42,7 +42,18 @@ const REPLAY_DURATIONS_SEC: Record<string, number> = {
   'voyager-2': 68,
   'new-horizons': 66,
   'parker-solar-probe': 86,
+  'cassini-huygens': 78,
 };
+
+export function getMissionReplayEndJd(
+  probeId: BodyId,
+  defaultEndJd: number = DEFAULT_END_JD,
+): number {
+  if (probeId === 'cassini-huygens') {
+    return CASSINI_END_JD;
+  }
+  return defaultEndJd;
+}
 
 const V2_LAUNCH_JD = dateToJulianDate(new Date('1977-08-20T14:29:00Z'));
 const V1_LAUNCH_JD = dateToJulianDate(new Date('1977-09-05T12:56:00Z'));
@@ -62,7 +73,8 @@ function buildRawKeyframes(probeId: BodyId, endJd: number): ReplayKeyframe[] {
         { u: 0.34, jd: V1_LAUNCH_JD + 16.0, label: 'Deep Space Cruise · Leaving Earth Behind' },
         { u: 0.48, jd: dateToJulianDate(new Date('1979-03-05T12:05:00Z')), label: 'Jupiter Gravity Assist', shortLabel: 'Jupiter' },
         { u: 0.64, jd: dateToJulianDate(new Date('1980-11-12T23:46:00Z')), label: 'Saturn Flyby · +35.6° Climb Above Ecliptic', shortLabel: 'Saturn' },
-        { u: 0.84, jd: dateToJulianDate(new Date('2012-08-25T00:00:00Z')), label: 'Heliopause · Interstellar Entry', shortLabel: 'Interstellar' },
+        { u: 0.74, jd: dateToJulianDate(new Date('1990-02-14T04:48:00Z')), label: 'Pale Blue Dot · Family Portrait at 40.5 AU', shortLabel: 'Blue Dot' },
+        { u: 0.87, jd: dateToJulianDate(new Date('2012-08-25T00:00:00Z')), label: 'Heliopause · Interstellar Entry', shortLabel: 'Interstellar' },
         { u: 1.0, jd: clampEnd, label: 'Present Day · 173 AU From Sol', shortLabel: 'Today' },
       ];
     case 'voyager-2':
@@ -100,6 +112,22 @@ function buildRawKeyframes(probeId: BodyId, endJd: number): ReplayKeyframe[] {
         { u: 0.77, jd: dateToJulianDate(new Date('2023-08-21T12:12:00Z')), label: 'Venus Gravity Assist #6 · Entering Corona', shortLabel: 'VGA 6' },
         { u: 0.87, jd: dateToJulianDate(new Date('2024-11-06T12:13:00Z')), label: 'Final Venus Gravity Assist #7 · 192 km/s Orbits', shortLabel: 'VGA 7' },
         { u: 1.0, jd: clampEnd, label: 'Present Day · Solar Corona Orbits', shortLabel: 'Today' },
+      ];
+    case 'cassini-huygens':
+      return [
+        { u: 0.0, jd: CASSINI_LAUNCH_JD, label: 'Ignition & Liftoff · Titan IVB', shortLabel: 'Launch' },
+        { u: LAUNCH_PHASE_END_U, jd: CASSINI_LAUNCH_JD + twoHalfHours, label: 'Spacecraft Separation · Earth Rotation' },
+        { u: 0.21, jd: CASSINI_LAUNCH_JD + 0.42, label: 'Escaping Earth Gravity Well' },
+        { u: EARTH_MOON_END_U, jd: CASSINI_LAUNCH_JD + 4.0, label: 'Earth–Moon Departure · Heading Inward to Venus', shortLabel: 'Moon' },
+        { u: 0.37, jd: dateToJulianDate(new Date('1998-04-26T13:44:00Z')), label: 'Venus Gravity Assist #1', shortLabel: 'Venus 1' },
+        { u: 0.45, jd: dateToJulianDate(new Date('1999-06-24T20:30:00Z')), label: 'Venus Gravity Assist #2' },
+        { u: 0.50, jd: dateToJulianDate(new Date('1999-08-18T03:28:00Z')), label: 'Earth Flyby Slingshot · Outer Solar System', shortLabel: 'Earth GA' },
+        { u: 0.62, jd: dateToJulianDate(new Date('2000-12-30T10:05:00Z')), label: 'Jupiter Flyby · Gravitational Slingshot to Saturn', shortLabel: 'Jupiter' },
+        { u: 0.74, jd: dateToJulianDate(new Date('2004-07-01T02:48:00Z')), label: 'Saturn Orbit Insertion · Passing Through Rings', shortLabel: 'Saturn' },
+        { u: 0.79, jd: dateToJulianDate(new Date('2005-01-14T12:38:00Z')), label: 'Huygens Probe Touchdown on Titan', shortLabel: 'Titan' },
+        { u: 0.87, jd: dateToJulianDate(new Date('2009-11-21T02:10:00Z')), label: 'Enceladus Plume Flybys · Ringed Tour' },
+        { u: 0.93, jd: dateToJulianDate(new Date('2013-07-19T21:30:00Z')), label: 'The Day the Earth Smiled · Polar Ring View' },
+        { u: 1.0, jd: CASSINI_END_JD, label: 'Grand Finale · Plunge Into Saturn', shortLabel: 'Finale' },
       ];
     default:
       return [];
@@ -263,7 +291,9 @@ export function evaluateMissionReplay(
         ? 'Atlas V 551'
         : probeId === 'parker-solar-probe'
           ? 'Delta IV Heavy'
-          : 'Titan IIIE';
+          : probeId === 'cassini-huygens'
+            ? 'Titan IVB'
+            : 'Titan IIIE';
     const launchDays = EARTH_DEPARTURE_HOURS / 24;
     const simT = Math.max(0, Math.min(1, (jd - kfs[0].jd) / launchDays));
     phaseLabel = getLaunchStageSubtitle(simT, vehicle);

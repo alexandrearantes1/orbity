@@ -38,6 +38,7 @@ export type BodyId =
   | 'voyager-2'
   | 'new-horizons'
   | 'parker-solar-probe'
+  | 'cassini-huygens'
   | (string & {});
 
 export type BodyKind = 'star' | 'planet' | 'dwarf-planet' | 'moon' | 'spacecraft';
@@ -132,7 +133,7 @@ export interface CelestialBodyDef {
   /** Tidally locked moons keep prime meridian facing parent */
   tidallyLocked?: boolean;
   /** Optional 3D spacecraft model identifier */
-  spacecraftModel?: 'voyager-1' | 'voyager-2' | 'new-horizons' | 'parker-solar-probe';
+  spacecraftModel?: 'voyager-1' | 'voyager-2' | 'new-horizons' | 'parker-solar-probe' | 'cassini-huygens';
   /** Which target the spacecraft boresight (+Z) points toward */
   spacecraftPointTarget?: 'earth' | 'sun';
   /** Human-readable physical dimensions for spacecraft telemetry */

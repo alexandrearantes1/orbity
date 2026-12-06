@@ -593,3 +593,200 @@ export function createParkerSolarProbeModel(): SpacecraftModelBundle {
 
   return { group: root, dispose };
 }
+
+/**
+ * Builds a multi-part 3D Cassini–Huygens orbiter + lander model with HGA facing +Z.
+ */
+export function createCassiniHuygensModel(): SpacecraftModelBundle {
+  const root = new THREE.Group();
+  const foilBump = createFoilBumpTexture();
+
+  const dishWhiteMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.34,
+    metalness: 0.1,
+    side: THREE.DoubleSide,
+  });
+  const goldFoilMat = new THREE.MeshStandardMaterial({
+    color: 0xf4b938,
+    roughness: 0.28,
+    metalness: 0.88,
+    bumpMap: foilBump,
+    bumpScale: 0.022,
+  });
+  const copperAeroshellMat = new THREE.MeshStandardMaterial({
+    color: 0xd99b42,
+    roughness: 0.36,
+    metalness: 0.72,
+    bumpMap: foilBump,
+    bumpScale: 0.015,
+  });
+  const darkMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x262d38,
+    roughness: 0.56,
+    metalness: 0.65,
+  });
+  const silverBusMat = new THREE.MeshStandardMaterial({
+    color: 0xcbd5e1,
+    roughness: 0.32,
+    metalness: 0.84,
+  });
+  const opticBlueMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    roughness: 0.2,
+    metalness: 0.6,
+    emissive: new THREE.Color(0x0c4a6e),
+    emissiveIntensity: 0.4,
+  });
+
+  // 1. 4.0m High-Gain Parabolic Dish facing +Z
+  const hga = createParabolicDish(0.62, 0.16, dishWhiteMat);
+  hga.position.z = 0.36;
+  root.add(hga);
+
+  // Feed tripod + Ka/X subreflector + low-gain boom
+  const feedOrigin = new THREE.Vector3(0, 0, 0.68);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const rim = new THREE.Vector3(Math.cos(a) * 0.44, Math.sin(a) * 0.44, 0.44);
+    root.add(createStrutBetween(rim, feedOrigin, 0.014, silverBusMat));
+  }
+  const subReflector = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.08, 0.055, 0.06, 16),
+    silverBusMat,
+  );
+  subReflector.rotation.x = Math.PI / 2;
+  subReflector.position.z = 0.68;
+  root.add(subReflector);
+
+  const lgaMast = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.3, 8), silverBusMat);
+  lgaMast.rotation.x = Math.PI / 2;
+  lgaMast.position.z = 0.84;
+  root.add(lgaMast);
+
+  // 2. 12-sided Upper Equipment Module (gold foil) + Propulsion Core
+  const upperBus = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.28, 0.3, 0.38, 12),
+    goldFoilMat,
+  );
+  upperBus.rotation.x = Math.PI / 2;
+  upperBus.position.z = 0.14;
+  root.add(upperBus);
+
+  const propCore = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.25, 0.22, 0.56, 16),
+    silverBusMat,
+  );
+  propCore.rotation.x = Math.PI / 2;
+  propCore.position.z = -0.32;
+  root.add(propCore);
+
+  // Gold-foil lower thermal blanket + twin main engine bells at -Z
+  const aftSkirt = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.19, 0.2, 12),
+    goldFoilMat,
+  );
+  aftSkirt.rotation.x = Math.PI / 2;
+  aftSkirt.position.z = -0.62;
+  root.add(aftSkirt);
+
+  for (const offsetY of [-0.075, 0.075]) {
+    const bell = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.032, 0.068, 0.16, 14, 1, true),
+      darkMetalMat,
+    );
+    bell.rotation.x = Math.PI / 2;
+    bell.position.set(0, offsetY, -0.76);
+    root.add(bell);
+  }
+
+  // 3. ESA Huygens Probe attached on +X side (2.7m saucer aeroshell)
+  const huygensGroup = new THREE.Group();
+  huygensGroup.position.set(0.36, -0.02, -0.14);
+  huygensGroup.rotation.z = -Math.PI / 2;
+
+  const heatShield = new THREE.Mesh(
+    new THREE.ConeGeometry(0.38, 0.14, 24),
+    copperAeroshellMat,
+  );
+  heatShield.position.y = 0.05;
+  huygensGroup.add(heatShield);
+
+  const backShell = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.22, 0.37, 0.12, 24),
+    goldFoilMat,
+  );
+  backShell.position.y = -0.06;
+  huygensGroup.add(backShell);
+
+  const rimBand = new THREE.Mesh(
+    new THREE.TorusGeometry(0.37, 0.02, 8, 28),
+    darkMetalMat,
+  );
+  rimBand.rotation.x = Math.PI / 2;
+  huygensGroup.add(rimBand);
+  root.add(huygensGroup);
+
+  // 4. Remote Sensing Pallet (-X side) + Imaging Cameras (ISS / VIMS)
+  const scanPallet = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.24, 0.28), darkMetalMat);
+  scanPallet.position.set(-0.32, 0.06, -0.08);
+  root.add(scanPallet);
+
+  const issLens = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.055, 0.062, 0.14, 14),
+    silverBusMat,
+  );
+  issLens.rotation.z = Math.PI / 2;
+  issLens.position.set(-0.46, 0.09, -0.04);
+  root.add(issLens);
+
+  const issGlass = new THREE.Mesh(new THREE.CircleGeometry(0.048, 16), opticBlueMat);
+  issGlass.rotation.y = -Math.PI / 2;
+  issGlass.position.set(-0.531, 0.09, -0.04);
+  root.add(issGlass);
+
+  // 5. Three RTG Power Units around the aft section
+  for (let i = 0; i < 3; i++) {
+    const angle = (i / 3) * Math.PI * 2 + 0.5;
+    const rtg = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.34, 8), darkMetalMat);
+    rtg.position.set(Math.cos(angle) * 0.28, Math.sin(angle) * 0.28, -0.58);
+    rtg.rotation.z = angle - Math.PI / 2;
+    rtg.rotation.y = 0.25;
+    root.add(rtg);
+  }
+
+  // 6. Long 11m Magnetometer Boom + Three 10m RPWS Plasma Whips
+  const magRoot = new THREE.Vector3(-0.18, 0.2, -0.2);
+  const magTip = new THREE.Vector3(-0.78, 1.32, -0.65);
+  root.add(createStrutBetween(magRoot, magTip, 0.016, silverBusMat));
+  const magSensor = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.12, 10), darkMetalMat);
+  magSensor.position.copy(magTip);
+  root.add(magSensor);
+
+  const whipRoot = new THREE.Vector3(-0.14, -0.2, -0.35);
+  const whipTips = [
+    new THREE.Vector3(-1.05, -0.82, -0.55),
+    new THREE.Vector3(0.45, -1.18, -0.52),
+    new THREE.Vector3(-0.15, -0.32, -1.45),
+  ];
+  for (const tip of whipTips) {
+    root.add(createStrutBetween(whipRoot, tip, 0.009, silverBusMat));
+  }
+
+  const dispose = () => {
+    foilBump.dispose();
+    dishWhiteMat.dispose();
+    goldFoilMat.dispose();
+    copperAeroshellMat.dispose();
+    darkMetalMat.dispose();
+    silverBusMat.dispose();
+    opticBlueMat.dispose();
+    root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+      }
+    });
+  };
+
+  return { group: root, dispose };
+}

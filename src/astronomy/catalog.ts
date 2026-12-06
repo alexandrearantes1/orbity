@@ -845,6 +845,28 @@ export const CELESTIAL_BODIES: CelestialBodyDef[] = [
     description:
       'Used seven Venus gravity assists to spiral into the Sun’s corona, plunging within 6.1 million km of the photosphere at 192 km/s (692,000 km/h) — the fastest object ever built.',
   },
+  {
+    id: 'cassini-huygens',
+    name: 'Cassini–Huygens',
+    subtitle: 'Saturn Orbiter & Titan Lander · 1997–2017',
+    kind: 'spacecraft',
+    parentId: 'sun',
+    radiusKm: 18,
+    massKg: 5_712,
+    axialTiltDeg: 0,
+    rotationPeriodHours: 0,
+    orbitalPeriodDays: 0,
+    color: '#e8c47a',
+    spacecraftModel: 'cassini-huygens',
+    spacecraftPointTarget: 'earth',
+    realSpanLabel: '6.7 m tall · 4.0 m dish · Huygens 2.7 m',
+    launchIso: '1997-10-15',
+    replaySpeed: 8_160_000,
+    replayInitialDistanceKm: 195_000_000,
+    inspectionScaleMeters: 3.4,
+    description:
+      'Spent 13 years exploring Saturn, its rings, and icy moons after a 7-year Venus–Venus–Earth–Jupiter journey, deploying the ESA Huygens lander onto Titan before its 2017 Grand Finale dive.',
+  },
 ];
 
 export const BODY_MAP = Object.fromEntries(

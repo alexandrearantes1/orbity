@@ -22,6 +22,7 @@ import { ScaleBar, type ScaleBarHandle } from './components/ScaleBar';
 import { SpaceCanvas } from './components/SpaceCanvas';
 import { TelemetryPanel } from './components/TelemetryPanel';
 import { TimeControls } from './components/TimeControls';
+import { WelcomeBirthdayModal } from './components/WelcomeBirthdayModal';
 import type {
   ActiveFlybyPhoto,
   FrameOverlayData,
@@ -94,6 +95,18 @@ export function App() {
     label: 'Initializing observatory…',
     done: false,
   });
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
+
+  useEffect(() => {
+    if (!loadProgress.done) return;
+    if (birthdayConfigRef.current) return;
+    try {
+      if (sessionStorage.getItem('orbity_welcome_seen_v1') === '1') return;
+    } catch {
+      // Ignore storage access restrictions
+    }
+    setWelcomeOpen(true);
+  }, [loadProgress.done]);
 
   const handleSceneReady = useCallback((scene: SpaceScene) => {
     sceneRef.current = scene;
@@ -260,6 +273,28 @@ export function App() {
     sceneRef.current?.setBirthdayJd(null);
   }, []);
 
+  const handleDismissWelcome = useCallback(() => {
+    try {
+      sessionStorage.setItem('orbity_welcome_seen_v1', '1');
+    } catch {
+      // Ignore storage errors
+    }
+    setWelcomeOpen(false);
+  }, []);
+
+  const handleWelcomeLaunchBirthday = useCallback(
+    (cfg: BirthdayConfig) => {
+      try {
+        sessionStorage.setItem('orbity_welcome_seen_v1', '1');
+      } catch {
+        // Ignore storage errors
+      }
+      setWelcomeOpen(false);
+      handleLaunchToBirthday(cfg);
+    },
+    [handleLaunchToBirthday],
+  );
+
   const handleBirthdayReached = useCallback((birthSnap: SystemSnapshot) => {
     const cfg = birthdayConfigRef.current;
     if (!cfg) return;
@@ -326,6 +361,12 @@ export function App() {
       />
 
       <LoadingOverlay progress={loadProgress} />
+
+      <WelcomeBirthdayModal
+        open={welcomeOpen}
+        onLaunchBirthday={handleWelcomeLaunchBirthday}
+        onSkip={handleDismissWelcome}
+      />
 
       <BeaconLayer ref={beaconRef} onSelectBody={handleSelectPreset} />
 

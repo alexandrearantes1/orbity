@@ -512,14 +512,17 @@ export class CameraController {
       const replayProbe = this.replayTrackProbeId;
       const isV1 = replayProbe === 'voyager-1';
       const isParker = replayProbe === 'parker-solar-probe';
+      const isCassini = replayProbe === 'cassini-huygens';
 
       const earthPos = getVisualBodyPosKm('earth');
       const moonPos = getVisualBodyPosKm('moon');
+      const saturnPos = getVisualBodyPosKm('saturn');
       const sunPos = snapshot.bodies['sun'].positionKm;
       const probePos = snapshot.bodies[replayProbe]?.positionKm ?? sunPos;
 
       const launchEndU = isParker ? 0.14 : 0.16;
       const moonEndU = isParker ? 0.24 : 0.30;
+      const saturnTour = isCassini ? smoothstep(0.68, 0.76, u) : 0;
 
       // Track the ascending rocket directly in center frame, then glide to Earth+Probe+Moon
       const launchRocketFocus: Vec3 = {
@@ -545,12 +548,24 @@ export class CameraController {
       // Keep outer probes inside central 1/3 of screen while holding the Solar System in view
       const probeBias = isParker
         ? 0.30 * (1 - smoothstep(0.32, 0.52, u))
-        : 0.82 * smoothstep(moonEndU - 0.02, moonEndU + 0.20, u);
+        : isCassini
+          ? 0.24 + 0.54 * smoothstep(0.46, 0.64, u)
+          : 0.82 * smoothstep(moonEndU - 0.02, moonEndU + 0.20, u);
 
-      const deepFocus: Vec3 = {
+      const vvejgaFocus: Vec3 = {
         x: sunPos.x * (1 - probeBias) + probePos.x * probeBias,
         y: sunPos.y * (1 - probeBias) + probePos.y * probeBias,
         z: sunPos.z * (1 - probeBias) + probePos.z * probeBias,
+      };
+      const saturnFocus: Vec3 = {
+        x: saturnPos.x * 0.86 + probePos.x * 0.14,
+        y: saturnPos.y * 0.86 + probePos.y * 0.14,
+        z: saturnPos.z * 0.86 + probePos.z * 0.14,
+      };
+      const deepFocus: Vec3 = {
+        x: vvejgaFocus.x * (1 - saturnTour) + saturnFocus.x * saturnTour,
+        y: vvejgaFocus.y * (1 - saturnTour) + saturnFocus.y * saturnTour,
+        z: vvejgaFocus.z * (1 - saturnTour) + saturnFocus.z * saturnTour,
       };
       desiredFocusKm = {
         x: localFocus.x * (1 - focusLeave) + deepFocus.x * focusLeave,
@@ -563,6 +578,11 @@ export class CameraController {
           probePos.x - earthPos.x,
           probePos.y - earthPos.y,
           probePos.z - earthPos.z,
+        );
+        const distProbeSaturnKm = Math.hypot(
+          probePos.x - saturnPos.x,
+          probePos.y - saturnPos.y,
+          probePos.z - saturnPos.z,
         );
         const focusToProbeKm = Math.hypot(
           probePos.x - desiredFocusKm.x,
@@ -595,6 +615,19 @@ export class CameraController {
         if (isParker) {
           // Fixed, stable Sun-centred framing (no zoom pumping while orbiting)
           deepDistKm = 3.4 * AU_KM;
+        } else if (isCassini) {
+          const vvejgaDistKm = Math.max(
+            3.6 * AU_KM,
+            focusToSunKm * 2.85,
+            focusToProbeKm * 5.8,
+          );
+          const saturnDistKm = Math.max(
+            2_600_000 - 1_960_000 * smoothstep(0.74, 0.98, u),
+            distProbeSaturnKm * 3.1,
+          );
+          deepDistKm = Math.exp(
+            Math.log(vvejgaDistKm) * (1 - saturnTour) + Math.log(saturnDistKm) * saturnTour,
+          );
         } else {
           deepDistKm = Math.max(320_000_000, focusToSunKm * 3.15, focusToProbeKm * 8.2);
         }
@@ -607,7 +640,11 @@ export class CameraController {
           replayProbe === 'voyager-2'
             ? smoothstep(0.28, 0.33, u) * (1 - smoothstep(0.38, 0.44, u))
             : 0;
-        const probeMult = isParker ? 3.0 : 3.85 + 4.35 * focusLeave;
+        const probeMult = isParker
+          ? 3.0
+          : isCassini
+            ? (3.4 + 2.4 * focusLeave) * (1 - saturnTour) + 2.4 * saturnTour
+            : 3.85 + 4.35 * focusLeave;
         this.targetDistanceKm = Math.max(
           blendedDistKm,
           focusToProbeKm * probeMult,
@@ -620,6 +657,12 @@ export class CameraController {
           if (isParker) {
             targetPolarAngle = 1.04 * (1 - leaveEarth) + 0.85 * leaveEarth;
             azRate = 0.016 * (1 - leaveEarth) + 0.02 * leaveEarth;
+          } else if (isCassini) {
+            const cruisePolar = 0.94 * (1 - saturnTour) + 1.14 * saturnTour;
+            targetPolarAngle = this.targetPolar * (1 - leaveEarth) + cruisePolar * leaveEarth;
+            azRate =
+              0.016 * (1 - leaveEarth) +
+              (0.026 * (1 - saturnTour) + 0.048 * saturnTour) * leaveEarth;
           } else if (isV1) {
             const saturnSide =
               smoothstep(0.54, 0.64, u) * (1 - smoothstep(0.73, 0.85, u));

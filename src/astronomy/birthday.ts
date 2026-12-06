@@ -79,11 +79,12 @@ export function buildBirthdayTransmission(
 
   const telemetryLine = `Earth cruising at ${earthSpeed} km/s (${earthSunAu} AU from Sol) · Moon ${lunarPct}% ${snapshot.lunarPhaseName} at ${moonKm} km.`;
 
-  const probeOrder: BodyId[] = ['voyager-1', 'voyager-2', 'new-horizons', 'parker-solar-probe'];
+  const probeOrder: BodyId[] = ['voyager-1', 'voyager-2', 'cassini-huygens', 'new-horizons', 'parker-solar-probe'];
+  const cassiniEndJd = dateToJulianDate(new Date('2017-09-15T11:55:00Z'));
   const activeProbes: Array<{ name: string; au: number }> = [];
   for (const id of probeOrder) {
     const launchJd = getSpacecraftLaunchJd(id);
-    if (launchJd !== null && jd >= launchJd) {
+    if (launchJd !== null && jd >= launchJd && (id !== 'cassini-huygens' || jd <= cassiniEndJd)) {
       const state = snapshot.bodies[id];
       if (state) {
         activeProbes.push({
