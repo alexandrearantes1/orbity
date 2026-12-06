@@ -802,15 +802,10 @@ export class CameraController {
     } else {
       const damping = 1 - Math.exp(-8.5 * dt);
       if (this.replayTrackProbeId) {
-        // Responsive tracking without focus/zoom lag during fast interstellar coast
-        const focusDamp = 1 - Math.exp(-7.5 * dt);
+        // Exact co-moving focus prevents 20M+ km trailing lag during fast Saturn/Mars planetary tours
         const angleDamp = 1 - Math.exp(-3.2 * dt);
         const distDamp = 1 - Math.exp(-5.5 * dt);
-        this.currentFocusKm = {
-          x: this.currentFocusKm.x + (desiredFocusKm.x - this.currentFocusKm.x) * focusDamp,
-          y: this.currentFocusKm.y + (desiredFocusKm.y - this.currentFocusKm.y) * focusDamp,
-          z: this.currentFocusKm.z + (desiredFocusKm.z - this.currentFocusKm.z) * focusDamp,
-        };
+        this.currentFocusKm = desiredFocusKm;
         this.azimuth += (this.targetAzimuth - this.azimuth) * angleDamp;
         this.polar += (this.targetPolar - this.polar) * angleDamp;
 

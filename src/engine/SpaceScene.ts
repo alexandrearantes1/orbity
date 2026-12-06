@@ -1279,6 +1279,7 @@ export class SpaceScene {
     this.elapsedSec += dt;
 
     const prevJd = this.simJd;
+    let pendingTriggeredPhoto: FlybyPhotoEvent | null = null;
     if (!this.paused) {
       if (this.missionReplay) {
         if (this.missionReplay.awaitingEarthFrame) {
@@ -1374,34 +1375,7 @@ export class SpaceScene {
               this.missionReplay.photoHoldSec = 3.2;
               this.simJd = triggeredPhoto.triggerJd;
               this.cameraController.setReplayProgress(snapU);
-
-              const photoSnap = evaluateSystem(this.simJd);
-              const originKmSnap = this.cameraController.currentFocusKm;
-              const pKm = photoSnap.bodies[this.missionReplay.probeId]?.positionKm;
-              const widthPx = this.container.clientWidth || window.innerWidth;
-              const heightPx = this.container.clientHeight || window.innerHeight;
-              let originX = widthPx * 0.5;
-              let originY = heightPx * 0.5;
-              if (pKm) {
-                const proj = this.projectToScreen(
-                  new THREE.Vector3(
-                    (pKm.x - originKmSnap.x) * KM_TO_UNIT,
-                    (pKm.y - originKmSnap.y) * KM_TO_UNIT,
-                    (pKm.z - originKmSnap.z) * KM_TO_UNIT,
-                  ),
-                  widthPx,
-                  heightPx,
-                );
-                if (proj.inFront) {
-                  originX = proj.x;
-                  originY = proj.y;
-                }
-              }
-              this.callbacks.onFlybyPhoto?.({
-                photo: triggeredPhoto,
-                originX,
-                originY,
-              });
+              pendingTriggeredPhoto = triggeredPhoto;
               this.callbacks.onMissionReplayState?.({
                 probeId: this.missionReplay.probeId,
                 progress: snapU,
@@ -1736,6 +1710,16 @@ export class SpaceScene {
       const rig = this.genericRigs.get(id);
       return rig ? out.copy(rig.tiltGroup.position) : out.set(0, 0, 0);
     };
+
+    if (pendingTriggeredPhoto) {
+      const worldPos = getWorldPosForBody(pendingTriggeredPhoto.probeId, new THREE.Vector3());
+      const proj = this.projectToScreen(worldPos, width, height);
+      this.callbacks.onFlybyPhoto?.({
+        photo: pendingTriggeredPhoto,
+        originX: proj.inFront ? proj.x : width * 0.5,
+        originY: proj.inFront ? proj.y : height * 0.5,
+      });
+    }
 
     const projectBody = (def: CelestialBodyDef): ProjectedBody => {
       const worldPos = getWorldPosForBody(def.id, new THREE.Vector3());
