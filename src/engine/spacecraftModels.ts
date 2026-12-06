@@ -790,3 +790,248 @@ export function createCassiniHuygensModel(): SpacecraftModelBundle {
 
   return { group: root, dispose };
 }
+
+/**
+ * Builds a multi-part 3D Mariner 10 spacecraft model (Venus/Mercury twin-wing orbiter).
+ */
+export function createMariner10Model(): SpacecraftModelBundle {
+  const root = new THREE.Group();
+  const foilBump = createFoilBumpTexture();
+
+  const dishWhiteMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.34,
+    metalness: 0.1,
+    side: THREE.DoubleSide,
+  });
+  const goldFoilMat = new THREE.MeshStandardMaterial({
+    color: 0xeeb233,
+    roughness: 0.3,
+    metalness: 0.85,
+    bumpMap: foilBump,
+    bumpScale: 0.018,
+  });
+  const silverBusMat = new THREE.MeshStandardMaterial({
+    color: 0xd1d5db,
+    roughness: 0.34,
+    metalness: 0.82,
+  });
+  const solarCellMat = new THREE.MeshStandardMaterial({
+    color: 0x1d4ed8,
+    roughness: 0.22,
+    metalness: 0.72,
+    emissive: new THREE.Color(0x0b1f4e),
+    emissiveIntensity: 0.35,
+  });
+  const darkMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x1f2937,
+    roughness: 0.56,
+    metalness: 0.65,
+  });
+
+  // 1. Octagonal Spacecraft Bus
+  const bus = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.28, 0.28, 0.28, 8),
+    goldFoilMat,
+  );
+  bus.rotation.x = Math.PI / 2;
+  root.add(bus);
+
+  // Thermal sunshade blanket (-Y facing)
+  const shade = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.04, 0.44), silverBusMat);
+  shade.position.set(0, -0.17, 0);
+  root.add(shade);
+
+  // 2. Steerable High-Gain Parabolic Dish (+Z)
+  const hga = createParabolicDish(0.36, 0.1, dishWhiteMat);
+  hga.position.set(0.08, 0.18, 0.24);
+  hga.rotation.x = -0.25;
+  root.add(hga);
+  root.add(
+    createStrutBetween(new THREE.Vector3(0, 0.08, 0.1), new THREE.Vector3(0.08, 0.18, 0.24), 0.018, silverBusMat),
+  );
+
+  // Low-gain omnidirectional antenna mast (+Z)
+  const lga = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.48, 8), silverBusMat);
+  lga.rotation.x = Math.PI / 2;
+  lga.position.set(-0.14, 0.14, 0.32);
+  root.add(lga);
+
+  // 3. Twin Swept Solar Wing Panels (8.0m span across +/-X)
+  for (const side of [-1, 1]) {
+    const arm = createStrutBetween(
+      new THREE.Vector3(side * 0.26, 0, 0),
+      new THREE.Vector3(side * 1.38, 0.08, 0.04),
+      0.016,
+      silverBusMat,
+    );
+    root.add(arm);
+
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.022, 0.36), solarCellMat);
+    wing.position.set(side * 0.88, 0.05, 0.02);
+    wing.rotation.z = side * 0.06;
+    wing.rotation.x = 0.22;
+    root.add(wing);
+  }
+
+  // 4. Long Magnetometer Boom (-Z) + Twin TV Camera Scan Platform
+  const magTip = new THREE.Vector3(0, -0.06, -1.25);
+  root.add(createStrutBetween(new THREE.Vector3(0, -0.04, -0.14), magTip, 0.013, silverBusMat));
+  const magHead = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.09, 10), darkMetalMat);
+  magHead.position.copy(magTip);
+  root.add(magHead);
+
+  for (const dx of [-0.07, 0.07]) {
+    const cam = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.18, 12), darkMetalMat);
+    cam.rotation.x = Math.PI / 2;
+    cam.position.set(dx, -0.22, 0.24);
+    root.add(cam);
+  }
+
+  const dispose = () => {
+    foilBump.dispose();
+    dishWhiteMat.dispose();
+    goldFoilMat.dispose();
+    silverBusMat.dispose();
+    solarCellMat.dispose();
+    darkMetalMat.dispose();
+    root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+      }
+    });
+  };
+
+  return { group: root, dispose };
+}
+
+/**
+ * Builds a multi-part 3D Viking 1 Orbiter + docked Viking Lander capsule.
+ */
+export function createViking1Model(): SpacecraftModelBundle {
+  const root = new THREE.Group();
+  const foilBump = createFoilBumpTexture();
+
+  const dishWhiteMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.34,
+    metalness: 0.1,
+    side: THREE.DoubleSide,
+  });
+  const bioshieldMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    roughness: 0.42,
+    metalness: 0.18,
+  });
+  const goldFoilMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    roughness: 0.3,
+    metalness: 0.86,
+    bumpMap: foilBump,
+    bumpScale: 0.02,
+  });
+  const silverBusMat = new THREE.MeshStandardMaterial({
+    color: 0xcbd5e1,
+    roughness: 0.34,
+    metalness: 0.82,
+  });
+  const solarCellMat = new THREE.MeshStandardMaterial({
+    color: 0x1e40af,
+    roughness: 0.22,
+    metalness: 0.72,
+    emissive: new THREE.Color(0x091a45),
+    emissiveIntensity: 0.35,
+  });
+  const darkMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x262d38,
+    roughness: 0.56,
+    metalness: 0.65,
+  });
+
+  // 1. Octagonal Orbiter Bus + Propulsion Bay
+  const bus = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.32, 0.32, 0.26, 8),
+    goldFoilMat,
+  );
+  bus.rotation.x = Math.PI / 2;
+  root.add(bus);
+
+  const propSkirt = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.28, 0.28, 12),
+    silverBusMat,
+  );
+  propSkirt.rotation.x = Math.PI / 2;
+  propSkirt.position.z = -0.26;
+  root.add(propSkirt);
+
+  const nozzle = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.1, 0.16, 14, 1, true),
+    darkMetalMat,
+  );
+  nozzle.rotation.x = Math.PI / 2;
+  nozzle.position.z = -0.45;
+  root.add(nozzle);
+
+  // 2. High-Gain Dish (+Z offset boom)
+  const hga = createParabolicDish(0.38, 0.11, dishWhiteMat);
+  hga.position.set(-0.22, 0.26, 0.24);
+  root.add(hga);
+  root.add(
+    createStrutBetween(new THREE.Vector3(-0.12, 0.14, 0.1), new THREE.Vector3(-0.22, 0.26, 0.24), 0.018, silverBusMat),
+  );
+
+  // 3. Docked Viking Lander Bioshield Saucer (+Z/+Y side)
+  const landerGroup = new THREE.Group();
+  landerGroup.position.set(0, -0.02, 0.28);
+  landerGroup.rotation.x = Math.PI / 2;
+  const topCone = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.14, 0.36, 0.14, 24),
+    bioshieldMat,
+  );
+  topCone.position.y = 0.06;
+  landerGroup.add(topCone);
+  const heatShield = new THREE.Mesh(
+    new THREE.ConeGeometry(0.36, 0.12, 24),
+    darkMetalMat,
+  );
+  heatShield.rotation.x = Math.PI;
+  heatShield.position.y = -0.06;
+  landerGroup.add(heatShield);
+  root.add(landerGroup);
+
+  // 4. Four Cruciform Extended Solar Panels (9.7m span)
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const dx = Math.cos(a);
+    const dy = Math.sin(a);
+    root.add(
+      createStrutBetween(
+        new THREE.Vector3(dx * 0.3, dy * 0.3, -0.04),
+        new THREE.Vector3(dx * 1.42, dy * 1.42, -0.04),
+        0.015,
+        silverBusMat,
+      ),
+    );
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.32, 0.02), solarCellMat);
+    wing.position.set(dx * 0.92, dy * 0.92, -0.04);
+    wing.rotation.z = a;
+    root.add(wing);
+  }
+
+  const dispose = () => {
+    foilBump.dispose();
+    dishWhiteMat.dispose();
+    bioshieldMat.dispose();
+    goldFoilMat.dispose();
+    silverBusMat.dispose();
+    solarCellMat.dispose();
+    darkMetalMat.dispose();
+    root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+      }
+    });
+  };
+
+  return { group: root, dispose };
+}

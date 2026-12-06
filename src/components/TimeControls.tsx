@@ -9,7 +9,11 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { BirthdayConfig } from '../astronomy/birthday';
-import { BODY_MAP, SPACECRAFT_BODIES } from '../astronomy/catalog';
+import {
+  BODY_MAP,
+  DEEP_SPACE_PROBES,
+  INNER_SYSTEM_PROBES,
+} from '../astronomy/catalog';
 import { ASTRONOMICAL_EVENTS } from '../astronomy/ephemeris';
 import {
   getMilestoneSeekProgress,
@@ -134,7 +138,12 @@ export function TimeControls({
         : jdToReplayProgress(activeProbeId, jd, replayEndJd);
     sliderValue = Math.round(u * 1000);
     leftLabel = `${BODY_MAP[activeProbeId]?.launchIso ?? 'Launch'}`;
-    rightLabel = activeProbeId === 'cassini-huygens' ? '2017-09-15' : 'Today';
+    const endDateLabels: Partial<Record<BodyId, string>> = {
+      'cassini-huygens': '2017-09-15',
+      'mariner-10': '1975-03-24',
+      'viking-1': '1980-08-07',
+    };
+    rightLabel = endDateLabels[activeProbeId] ?? 'Today';
   } else if (showScrubber) {
     let minJd = MIN_ERA_JD;
     let maxJd = MAX_ERA_JD;
@@ -316,25 +325,46 @@ export function TimeControls({
 
           {eventsOpen && (
             <div className="popover-menu popover-menu-bottom glass-panel">
-              <div className="popover-heading">Mission Journeys (Launch → Today)</div>
-              {SPACECRAFT_BODIES.map((probe) => (
-                <button
-                  key={`replay-${probe.id}`}
-                  type="button"
-                  className="event-item"
-                  onClick={() => {
-                    onStartMissionReplay(probe.id);
-                    setEventsOpen(false);
-                  }}
-                >
-                  <span className="event-item-title">
-                    ▶ Replay {probe.name} ({probe.launchIso?.slice(0, 4)} → Today · ~
-                    {getMissionReplayDurationSec(probe.id)}s)
-                  </span>
-                  <span className="event-item-sub">
-                    Earth departure camera zooming out across {probe.subtitle.toLowerCase()}
-                  </span>
-                </button>
+              {(
+                [
+                  { title: 'Inner Solar System Missions', probes: INNER_SYSTEM_PROBES },
+                  { title: 'Deep Space Missions', probes: DEEP_SPACE_PROBES },
+                ] as const
+              ).map((group, gi) => (
+                <div key={group.title} style={{ display: 'contents' }}>
+                  <div className="popover-heading" style={gi > 0 ? { marginTop: 4 } : undefined}>
+                    {group.title}
+                  </div>
+                  {group.probes.map((probe) => {
+                    const endYear =
+                      probe.id === 'cassini-huygens'
+                        ? '2017'
+                        : probe.id === 'mariner-10'
+                          ? '1975'
+                          : probe.id === 'viking-1'
+                            ? '1980'
+                            : 'Today';
+                    return (
+                      <button
+                        key={`replay-${probe.id}`}
+                        type="button"
+                        className="event-item"
+                        onClick={() => {
+                          onStartMissionReplay(probe.id);
+                          setEventsOpen(false);
+                        }}
+                      >
+                        <span className="event-item-title">
+                          ▶ Replay {probe.name} ({probe.launchIso?.slice(0, 4)} → {endYear} · ~
+                          {getMissionReplayDurationSec(probe.id)}s)
+                        </span>
+                        <span className="event-item-sub">
+                          Earth departure camera tracking {probe.subtitle.toLowerCase()}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               ))}
 
               <div className="popover-heading" style={{ marginTop: 4 }}>

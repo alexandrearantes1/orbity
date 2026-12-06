@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEEP_SPACE_PROBES, INNER_SYSTEM_PROBES } from './catalog';
 import { FLYBY_PHOTOS, getFlybyPhotosForProbe } from './flybyPhotos';
 import {
   evaluateMissionReplay,
@@ -9,7 +10,7 @@ import {
   getMissionReplayEndJd,
   jdToReplayProgress,
 } from './missionReplay';
-import { CASSINI_END_JD } from './spacecraft';
+import { CASSINI_END_JD, MARINER10_END_JD, VIKING1_END_JD } from './spacecraft';
 import { dateToJulianDate } from './time';
 import type { BodyId } from './types';
 
@@ -21,19 +22,21 @@ describe('Mission Replay Non-Linear PCHIP Timeline', () => {
     'cassini-huygens',
     'new-horizons',
     'parker-solar-probe',
+    'mariner-10',
+    'viking-1',
   ];
 
-  it('provides strictly monotonic, smoothly accelerating C1 timelines for all 5 probes', () => {
+  it('provides strictly monotonic, smoothly accelerating C1 timelines for all 7 probes', () => {
     for (const probe of probes) {
       const expectedEnd = getMissionReplayEndJd(probe, todayJd);
       const dur = getMissionReplayDurationSec(probe);
-      expect(dur).toBeGreaterThanOrEqual(65);
+      expect(dur).toBeGreaterThanOrEqual(64);
       if (probe === 'parker-solar-probe') {
         expect(dur).toBeGreaterThanOrEqual(82);
       }
-      if (probe === 'cassini-huygens') {
-        expect(expectedEnd).toBe(CASSINI_END_JD);
-      }
+      if (probe === 'cassini-huygens') expect(expectedEnd).toBe(CASSINI_END_JD);
+      if (probe === 'mariner-10') expect(expectedEnd).toBe(MARINER10_END_JD);
+      if (probe === 'viking-1') expect(expectedEnd).toBe(VIKING1_END_JD);
 
       let prevJd = -Infinity;
       for (let i = 0; i <= 80; i++) {
@@ -98,8 +101,31 @@ describe('Mission Replay Non-Linear PCHIP Timeline', () => {
       'Enceladus',
       'Saturn & Earth',
     ]);
+    expect(getFlybyPhotosForProbe('mariner-10').map((p) => p.targetName)).toEqual([
+      'Earth & Moon',
+      'Venus',
+      'Mercury',
+      'Mercury (South)',
+    ]);
+    expect(getFlybyPhotosForProbe('viking-1').map((p) => p.targetName)).toEqual([
+      'Mars',
+      'Chryse Planitia',
+      'Olympus Mons',
+    ]);
 
-    expect(FLYBY_PHOTOS.length).toBe(17);
+    expect(INNER_SYSTEM_PROBES.map((p) => p.id)).toEqual([
+      'parker-solar-probe',
+      'mariner-10',
+      'viking-1',
+    ]);
+    expect(DEEP_SPACE_PROBES.map((p) => p.id)).toEqual([
+      'voyager-1',
+      'voyager-2',
+      'new-horizons',
+      'cassini-huygens',
+    ]);
+
+    expect(FLYBY_PHOTOS.length).toBe(24);
     const assetModules = import.meta.glob('../../public/flyby-photos/*.jpg');
     for (const photo of FLYBY_PHOTOS) {
       const key = `../../public/${photo.imagePath}`;

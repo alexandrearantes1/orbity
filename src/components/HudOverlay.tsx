@@ -3,8 +3,9 @@ import { useState, type CSSProperties } from 'react';
 import {
   BODY_MAP,
   CELESTIAL_BODIES,
+  DEEP_SPACE_PROBES,
   getMoonsOf,
-  SPACECRAFT_BODIES,
+  INNER_SYSTEM_PROBES,
 } from '../astronomy/catalog';
 import type { BodyId, PresetId, ScaleMode } from '../astronomy/types';
 import type { LayerVisibility, MissionReplayStateInfo } from '../engine/SpaceScene';
@@ -324,51 +325,60 @@ export function HudOverlay({
             );
           })}
 
-          <div className="ladder-section-label" style={{ marginTop: 6 }}>
-            Deep Space Probes
-          </div>
-          {SPACECRAFT_BODIES.map((probe) => {
-            const isReplayingThis = missionReplayState?.probeId === probe.id;
-            return (
-              <div key={probe.id} className="ladder-probe-row">
-                <button
-                  type="button"
-                  className={`ladder-btn glass-panel ladder-probe-btn ${activePreset === probe.id ? 'is-active' : ''}`}
-                  onClick={() => onSelectPreset(probe.id)}
-                >
-                  <span className="ladder-btn-left">
-                    <span
-                      className="ladder-dot"
-                      style={{
-                        backgroundColor: probe.color,
-                        boxShadow: `0 0 8px ${probe.color}`,
-                      }}
-                    />
-                    <span>{probe.name}</span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={`ladder-replay-btn glass-panel ${isReplayingThis ? 'is-playing' : ''}`}
-                  onClick={() =>
-                    isReplayingThis ? onStopMissionReplay() : onStartMissionReplay(probe.id)
-                  }
-                  title={
-                    isReplayingThis
-                      ? `Stop ${probe.name} mission replay`
-                      : `Watch ${probe.name} Launch → Today (~1 min)`
-                  }
-                  aria-label={
-                    isReplayingThis
-                      ? `Stop ${probe.name} mission replay`
-                      : `Replay ${probe.name} mission`
-                  }
-                >
-                  {isReplayingThis ? <Square size={10} /> : <Play size={10} />}
-                </button>
+          {(
+            [
+              { heading: 'Inner Solar System Probes', probes: INNER_SYSTEM_PROBES },
+              { heading: 'Deep Space Probes', probes: DEEP_SPACE_PROBES },
+            ] as const
+          ).map((section) => (
+            <div key={section.heading} style={{ display: 'contents' }}>
+              <div className="ladder-section-label" style={{ marginTop: 6 }}>
+                {section.heading}
               </div>
-            );
-          })}
+              {section.probes.map((probe) => {
+                const isReplayingThis = missionReplayState?.probeId === probe.id;
+                return (
+                  <div key={probe.id} className="ladder-probe-row">
+                    <button
+                      type="button"
+                      className={`ladder-btn glass-panel ladder-probe-btn ${activePreset === probe.id ? 'is-active' : ''}`}
+                      onClick={() => onSelectPreset(probe.id)}
+                    >
+                      <span className="ladder-btn-left">
+                        <span
+                          className="ladder-dot"
+                          style={{
+                            backgroundColor: probe.color,
+                            boxShadow: `0 0 8px ${probe.color}`,
+                          }}
+                        />
+                        <span>{probe.name}</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`ladder-replay-btn glass-panel ${isReplayingThis ? 'is-playing' : ''}`}
+                      onClick={() =>
+                        isReplayingThis ? onStopMissionReplay() : onStartMissionReplay(probe.id)
+                      }
+                      title={
+                        isReplayingThis
+                          ? `Stop ${probe.name} mission replay`
+                          : `Watch ${probe.name} Launch → Mission Replay`
+                      }
+                      aria-label={
+                        isReplayingThis
+                          ? `Stop ${probe.name} mission replay`
+                          : `Replay ${probe.name} mission`
+                      }
+                    >
+                      {isReplayingThis ? <Square size={10} /> : <Play size={10} />}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
       </div>
     </>

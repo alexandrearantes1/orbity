@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { AU_KM, C_KM_S } from './constants';
 import { evaluateSystem, getBodyPositionKm } from './ephemeris';
 import {
+  evaluateMissionReplay,
+  getMissionReplayDurationSec,
+  getMissionReplayEndJd,
+} from './missionReplay';
+import {
   CASSINI_EGA_JD,
   CASSINI_END_JD,
   CASSINI_JGA_JD,
@@ -18,7 +23,14 @@ import {
   getSpacecraftLaunchJd,
   getSpacecraftLaunchPadCoords,
   getSpacecraftPositionKm,
+  MARINER10_END_JD,
+  MARINER10_M1_JD,
+  MARINER10_M2_JD,
+  MARINER10_M3_JD,
+  MARINER10_VENUS_JD,
   sampleSpacecraftTrajectoryKm,
+  VIKING1_END_JD,
+  VIKING1_MOI_JD,
 } from './spacecraft';
 import { dateToJulianDate } from './time';
 
@@ -206,9 +218,11 @@ describe('Deep Space Probes (Voyagers, New Horizons, Parker Solar Probe)', () =>
     const probes = [
       'voyager-1',
       'voyager-2',
+      'cassini-huygens',
       'new-horizons',
       'parker-solar-probe',
-      'cassini-huygens',
+      'mariner-10',
+      'viking-1',
     ] as const;
     for (const id of probes) {
       const launchJd = getSpacecraftLaunchJd(id)!;
@@ -419,5 +433,100 @@ describe('Deep Space Probes (Voyagers, New Horizons, Parker Solar Probe)', () =>
     const v1Au = snap.bodies['voyager-1'].distanceToSunKm / AU_KM;
     expect(v1Au).toBeGreaterThan(35);
     expect(v1Au).toBeLessThan(46);
+  });
+
+  it('audits all 7 probes for smooth monotonic post-takeoff acceleration without speed dips', () => {
+    const todayJd = dateToJulianDate(new Date('2026-12-06T00:00:00Z'));
+    const probes = [
+      'voyager-1',
+      'voyager-2',
+      'cassini-huygens',
+      'new-horizons',
+      'parker-solar-probe',
+      'mariner-10',
+      'viking-1',
+    ] as const;
+
+    for (const probe of probes) {
+      const endJd = getMissionReplayEndJd(probe, todayJd);
+      const dur = getMissionReplayDurationSec(probe);
+      let prevRel: { x: number; y: number; z: number } | null = null;
+      let prevV = 0;
+
+      for (let i = 1; i <= 29; i++) {
+        const u = i / 100;
+        const frame = evaluateMissionReplay(probe, u, endJd);
+        const p = getBodyPositionKm(probe, frame.jd);
+        const e = getBodyPositionKm('earth', frame.jd);
+        const rel = { x: p.x - e.x, y: p.y - e.y, z: p.z - e.z };
+        if (prevRel) {
+          const v =
+            Math.hypot(rel.x - prevRel.x, rel.y - prevRel.y, rel.z - prevRel.z) /
+            (0.01 * dur);
+          if (i >= 5 && prevV > 0) {
+            expect(v).toBeGreaterThanOrEqual(prevV * 0.98);
+          }
+          prevV = v;
+        }
+        prevRel = rel;
+      }
+    }
+  });
+
+  it('guides Mariner 10 past Venus and three resonant Mercury encounters (1974-1975)', () => {
+    const g = (pId: Parameters<typeof getBodyPositionKm>[0], t: number) =>
+      getBodyPositionKm(pId, t);
+    const distTo = (jd: number, body: Parameters<typeof getBodyPositionKm>[0]) => {
+      const p = getSpacecraftPositionKm('mariner-10', jd, g);
+      const b = g(body, jd);
+      return Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z);
+    };
+
+    expect(distTo(MARINER10_VENUS_JD, 'venus')).toBeLessThan(8_000);
+    expect(distTo(MARINER10_M1_JD, 'mercury')).toBeLessThan(8_000);
+    expect(distTo(MARINER10_M2_JD, 'mercury')).toBeLessThan(12_000);
+    expect(distTo(MARINER10_M3_JD, 'mercury')).toBeLessThan(12_000);
+
+    const pts = sampleSpacecraftTrajectoryKm('mariner-10', MARINER10_END_JD, g);
+    expect(pts.length).toBeGreaterThan(200);
+    expect(pts.length).toBeLessThan(720);
+    const endPos = getSpacecraftPositionKm('mariner-10', MARINER10_END_JD, g);
+    const last = pts[pts.length - 1];
+    expect(Math.hypot(last.x - endPos.x, last.y - endPos.y, last.z - endPos.z)).toBeLessThan(
+      1e-3,
+    );
+  });
+
+  it('guides Viking 1 continuously from 1975 launch into inclined Mars orbit (1976-1980)', () => {
+    const g = (pId: Parameters<typeof getBodyPositionKm>[0], t: number) =>
+      getBodyPositionKm(pId, t);
+    const preMoi = getSpacecraftPositionKm('viking-1', VIKING1_MOI_JD - 0.001, g);
+    const marsPre = g('mars', VIKING1_MOI_JD - 0.001);
+    const postMoi = getSpacecraftPositionKm('viking-1', VIKING1_MOI_JD + 0.001, g);
+    const marsPost = g('mars', VIKING1_MOI_JD + 0.001);
+    expect(
+      Math.hypot(
+        postMoi.x - marsPost.x - (preMoi.x - marsPre.x),
+        postMoi.y - marsPost.y - (preMoi.y - marsPre.y),
+        postMoi.z - marsPost.z - (preMoi.z - marsPre.z),
+      ),
+    ).toBeLessThan(1_000);
+
+    for (const checkJd of [VIKING1_MOI_JD, VIKING1_MOI_JD + 400, VIKING1_END_JD]) {
+      const p = getSpacecraftPositionKm('viking-1', checkJd, g);
+      const m = g('mars', checkJd);
+      const distKm = Math.hypot(p.x - m.x, p.y - m.y, p.z - m.z);
+      expect(distKm).toBeGreaterThan(4_500);
+      expect(distKm).toBeLessThan(40_000);
+    }
+
+    const pts = sampleSpacecraftTrajectoryKm('viking-1', VIKING1_END_JD, g);
+    expect(pts.length).toBeGreaterThan(300);
+    expect(pts.length).toBeLessThan(720);
+    const last = pts[pts.length - 1];
+    const endPos = getSpacecraftPositionKm('viking-1', VIKING1_END_JD, g);
+    expect(Math.hypot(last.x - endPos.x, last.y - endPos.y, last.z - endPos.z)).toBeLessThan(
+      1e-3,
+    );
   });
 });

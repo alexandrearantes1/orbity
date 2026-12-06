@@ -1,6 +1,14 @@
 import { SECONDS_PER_DAY } from './constants';
 import { getFlybyPhotosForProbe } from './flybyPhotos';
-import { CASSINI_END_JD, CASSINI_LAUNCH_JD, EARTH_DEPARTURE_HOURS } from './spacecraft';
+import {
+  CASSINI_END_JD,
+  CASSINI_LAUNCH_JD,
+  EARTH_DEPARTURE_HOURS,
+  MARINER10_END_JD,
+  MARINER10_LAUNCH_JD,
+  VIKING1_END_JD,
+  VIKING1_LAUNCH_JD,
+} from './spacecraft';
 import { dateToJulianDate } from './time';
 import type { BodyId } from './types';
 
@@ -44,15 +52,17 @@ const REPLAY_DURATIONS_SEC: Record<string, number> = {
   'new-horizons': 66,
   'parker-solar-probe': 86,
   'cassini-huygens': 78,
+  'mariner-10': 64,
+  'viking-1': 66,
 };
 
 export function getMissionReplayEndJd(
   probeId: BodyId,
   defaultEndJd: number = DEFAULT_END_JD,
 ): number {
-  if (probeId === 'cassini-huygens') {
-    return CASSINI_END_JD;
-  }
+  if (probeId === 'cassini-huygens') return CASSINI_END_JD;
+  if (probeId === 'mariner-10') return MARINER10_END_JD;
+  if (probeId === 'viking-1') return VIKING1_END_JD;
   return defaultEndJd;
 }
 
@@ -69,7 +79,7 @@ function buildRawKeyframes(probeId: BodyId, endJd: number): ReplayKeyframe[] {
       return [
         { u: 0.0, jd: V1_LAUNCH_JD, label: 'Ignition & Liftoff · Titan IIIE', shortLabel: 'Launch' },
         { u: LAUNCH_PHASE_END_U, jd: V1_LAUNCH_JD + twoHalfHours, label: 'Spacecraft Separation · Earth Rotation' },
-        { u: 0.21, jd: V1_LAUNCH_JD + 0.38, label: 'Escaping Earth Gravity Well' },
+        { u: 0.22, jd: V1_LAUNCH_JD + 0.45, label: 'Escaping Earth Gravity Well' },
         { u: EARTH_MOON_END_U, jd: V1_LAUNCH_JD + 4.0, label: 'Earth–Moon Departure · Passing Lunar Orbit', shortLabel: 'Moon' },
         { u: 0.34, jd: V1_LAUNCH_JD + 16.0, label: 'Deep Space Cruise · Leaving Earth Behind' },
         { u: 0.48, jd: dateToJulianDate(new Date('1979-03-05T12:05:00Z')), label: 'Jupiter Gravity Assist', shortLabel: 'Jupiter' },
@@ -118,7 +128,7 @@ function buildRawKeyframes(probeId: BodyId, endJd: number): ReplayKeyframe[] {
       return [
         { u: 0.0, jd: CASSINI_LAUNCH_JD, label: 'Ignition & Liftoff · Titan IVB', shortLabel: 'Launch' },
         { u: LAUNCH_PHASE_END_U, jd: CASSINI_LAUNCH_JD + twoHalfHours, label: 'Spacecraft Separation · Earth Rotation' },
-        { u: 0.21, jd: CASSINI_LAUNCH_JD + 0.42, label: 'Escaping Earth Gravity Well' },
+        { u: 0.22, jd: CASSINI_LAUNCH_JD + 0.45, label: 'Escaping Earth Gravity Well' },
         { u: EARTH_MOON_END_U, jd: CASSINI_LAUNCH_JD + 4.0, label: 'Earth–Moon Departure · Heading Inward to Venus', shortLabel: 'Moon' },
         { u: 0.37, jd: dateToJulianDate(new Date('1998-04-26T13:44:00Z')), label: 'Venus Gravity Assist #1', shortLabel: 'Venus 1' },
         { u: 0.45, jd: dateToJulianDate(new Date('1999-06-24T20:30:00Z')), label: 'Venus Gravity Assist #2' },
@@ -129,6 +139,30 @@ function buildRawKeyframes(probeId: BodyId, endJd: number): ReplayKeyframe[] {
         { u: 0.87, jd: dateToJulianDate(new Date('2009-11-21T02:10:00Z')), label: 'Enceladus Plume Flybys · Ringed Tour' },
         { u: 0.93, jd: dateToJulianDate(new Date('2013-07-19T21:30:00Z')), label: 'The Day the Earth Smiled · Polar Ring View' },
         { u: 1.0, jd: CASSINI_END_JD, label: 'Grand Finale · Plunge Into Saturn', shortLabel: 'Finale' },
+      ];
+    case 'mariner-10':
+      return [
+        { u: 0.0, jd: MARINER10_LAUNCH_JD, label: 'Ignition & Liftoff · Atlas–Centaur', shortLabel: 'Launch' },
+        { u: LAUNCH_PHASE_END_U, jd: MARINER10_LAUNCH_JD + twoHalfHours, label: 'Spacecraft Separation · Earth Rotation' },
+        { u: 0.22, jd: MARINER10_LAUNCH_JD + 0.32, label: 'Escaping Earth Gravity Well' },
+        { u: EARTH_MOON_END_U, jd: MARINER10_LAUNCH_JD + 1.0, label: 'Earth–Moon Lookback · En Route to Venus', shortLabel: 'Moon' },
+        { u: 0.45, jd: dateToJulianDate(new Date('1974-02-05T17:01:00Z')), label: 'Venus Gravity Assist · Slingshot Toward Mercury', shortLabel: 'Venus' },
+        { u: 0.60, jd: dateToJulianDate(new Date('1974-03-29T20:47:00Z')), label: 'Mercury Flyby #1 · First Close-Up Survey', shortLabel: 'Mercury 1' },
+        { u: 0.78, jd: dateToJulianDate(new Date('1974-09-21T20:59:00Z')), label: 'Mercury Flyby #2 · South Polar Imaging', shortLabel: 'Mercury 2' },
+        { u: 0.94, jd: dateToJulianDate(new Date('1975-03-16T22:39:00Z')), label: 'Mercury Flyby #3 · Final Closest Approach', shortLabel: 'Mercury 3' },
+        { u: 1.0, jd: MARINER10_END_JD, label: 'Mission Complete · Inner Solar Orbit', shortLabel: 'End' },
+      ];
+    case 'viking-1':
+      return [
+        { u: 0.0, jd: VIKING1_LAUNCH_JD, label: 'Ignition & Liftoff · Titan IIIE', shortLabel: 'Launch' },
+        { u: LAUNCH_PHASE_END_U, jd: VIKING1_LAUNCH_JD + twoHalfHours, label: 'Spacecraft Separation · Earth Rotation' },
+        { u: 0.22, jd: VIKING1_LAUNCH_JD + 0.45, label: 'Escaping Earth Gravity Well' },
+        { u: EARTH_MOON_END_U, jd: VIKING1_LAUNCH_JD + 3.5, label: 'Earth–Moon Departure · Mars Transfer Orbit', shortLabel: 'Moon' },
+        { u: 0.40, jd: dateToJulianDate(new Date('1975-12-01T00:00:00Z')), label: 'Heliocentric Cruise to Mars' },
+        { u: 0.60, jd: dateToJulianDate(new Date('1976-06-19T23:40:00Z')), label: 'Mars Orbit Insertion · Global Survey', shortLabel: 'Mars' },
+        { u: 0.66, jd: dateToJulianDate(new Date('1976-07-20T11:53:00Z')), label: 'Viking Lander 1 Touchdown · Chryse Planitia', shortLabel: 'Landing' },
+        { u: 0.85, jd: dateToJulianDate(new Date('1978-06-22T12:00:00Z')), label: 'Orbiter High-Res Survey · Olympus Mons', shortLabel: 'Olympus' },
+        { u: 1.0, jd: VIKING1_END_JD, label: 'End of Orbiter Mission · 1,400+ Mars Orbits', shortLabel: 'End' },
       ];
     default:
       return [];
@@ -262,7 +296,15 @@ export function getMissionMilestones(probeId: BodyId, endJd: number): MissionMil
     }));
 }
 
-const NON_FLYBY_MILESTONE_LABELS = new Set(['Launch', 'Moon', 'Interstellar', 'Kuiper', 'Today', 'Finale']);
+const NON_FLYBY_MILESTONE_LABELS = new Set([
+  'Launch',
+  'Moon',
+  'Interstellar',
+  'Kuiper',
+  'Today',
+  'Finale',
+  'End',
+]);
 
 /**
  * Returns the target replay progress `u` when clicking a timeline milestone chip.
@@ -330,11 +372,13 @@ export function evaluateMissionReplay(
     const vehicle =
       probeId === 'new-horizons'
         ? 'Atlas V 551'
-        : probeId === 'parker-solar-probe'
-          ? 'Delta IV Heavy'
-          : probeId === 'cassini-huygens'
-            ? 'Titan IVB'
-            : 'Titan IIIE';
+        : probeId === 'mariner-10'
+          ? 'Atlas–Centaur'
+          : probeId === 'parker-solar-probe'
+            ? 'Delta IV Heavy'
+            : probeId === 'cassini-huygens'
+              ? 'Titan IVB'
+              : 'Titan IIIE';
     const launchDays = EARTH_DEPARTURE_HOURS / 24;
     const simT = Math.max(0, Math.min(1, (jd - kfs[0].jd) / launchDays));
     phaseLabel = getLaunchStageSubtitle(simT, vehicle);

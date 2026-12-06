@@ -13,7 +13,7 @@ export interface LaunchRocketRig {
 }
 
 export function getLaunchVehicleForProbe(probeId: BodyId): LaunchVehicleVariant {
-  if (probeId === 'new-horizons') return 'atlas-v';
+  if (probeId === 'new-horizons' || probeId === 'mariner-10') return 'atlas-v';
   if (probeId === 'parker-solar-probe') return 'delta-iv-heavy';
   return 'titan-iiie';
 }

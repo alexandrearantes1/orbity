@@ -770,6 +770,7 @@ export const CELESTIAL_BODIES: CelestialBodyDef[] = [
     orbitalPeriodDays: 0,
     color: '#34d399',
     spacecraftModel: 'voyager-1',
+    probeCategory: 'deep-space',
     spacecraftPointTarget: 'earth',
     realSpanLabel: '3.7 m dish · 13 m boom',
     launchIso: '1977-09-05',
@@ -792,6 +793,7 @@ export const CELESTIAL_BODIES: CelestialBodyDef[] = [
     orbitalPeriodDays: 0,
     color: '#2dd4bf',
     spacecraftModel: 'voyager-2',
+    probeCategory: 'deep-space',
     spacecraftPointTarget: 'earth',
     realSpanLabel: '3.7 m dish · 13 m boom',
     launchIso: '1977-08-20',
@@ -814,6 +816,7 @@ export const CELESTIAL_BODIES: CelestialBodyDef[] = [
     orbitalPeriodDays: 0,
     color: '#f472b6',
     spacecraftModel: 'new-horizons',
+    probeCategory: 'deep-space',
     spacecraftPointTarget: 'earth',
     realSpanLabel: '2.1 m dish · 2.7 m span',
     launchIso: '2006-01-19',
@@ -836,6 +839,7 @@ export const CELESTIAL_BODIES: CelestialBodyDef[] = [
     orbitalPeriodDays: 88.24,
     color: '#fbbf24',
     spacecraftModel: 'parker-solar-probe',
+    probeCategory: 'inner-system',
     spacecraftPointTarget: 'sun',
     realSpanLabel: '2.3 m heat shield · 3.0 m height',
     launchIso: '2018-08-12',
@@ -858,6 +862,7 @@ export const CELESTIAL_BODIES: CelestialBodyDef[] = [
     orbitalPeriodDays: 0,
     color: '#e8c47a',
     spacecraftModel: 'cassini-huygens',
+    probeCategory: 'deep-space',
     spacecraftPointTarget: 'earth',
     realSpanLabel: '6.7 m tall · 4.0 m dish · Huygens 2.7 m',
     launchIso: '1997-10-15',
@@ -866,6 +871,52 @@ export const CELESTIAL_BODIES: CelestialBodyDef[] = [
     inspectionScaleMeters: 3.4,
     description:
       'Spent 13 years exploring Saturn, its rings, and icy moons after a 7-year Venus–Venus–Earth–Jupiter journey, deploying the ESA Huygens lander onto Titan before its 2017 Grand Finale dive.',
+  },
+  {
+    id: 'mariner-10',
+    name: 'Mariner 10',
+    subtitle: 'Venus & Mercury Explorer · 1973–1975',
+    kind: 'spacecraft',
+    parentId: 'sun',
+    radiusKm: 14,
+    massKg: 503,
+    axialTiltDeg: 0,
+    rotationPeriodHours: 0,
+    orbitalPeriodDays: 176.0,
+    color: '#60a5fa',
+    spacecraftModel: 'mariner-10',
+    probeCategory: 'inner-system',
+    spacecraftPointTarget: 'earth',
+    realSpanLabel: '8.0 m solar span · 1.4 m dish',
+    launchIso: '1973-11-03',
+    replaySpeed: 685_000,
+    replayInitialDistanceKm: 220_000_000,
+    inspectionScaleMeters: 4.0,
+    description:
+      'First spacecraft to use a planetary gravity assist (Venus, Feb 1974) and the first to explore Mercury, photographing both planets across three close Mercury encounters.',
+  },
+  {
+    id: 'viking-1',
+    name: 'Viking 1',
+    subtitle: 'Mars Orbiter & First Lander · 1975–1980',
+    kind: 'spacecraft',
+    parentId: 'sun',
+    radiusKm: 16,
+    massKg: 3_527,
+    axialTiltDeg: 0,
+    rotationPeriodHours: 0,
+    orbitalPeriodDays: 0,
+    color: '#fb923c',
+    spacecraftModel: 'viking-1',
+    probeCategory: 'inner-system',
+    spacecraftPointTarget: 'earth',
+    realSpanLabel: '9.7 m solar span · 3.3 m height',
+    launchIso: '1975-08-20',
+    replaySpeed: 2_370_000,
+    replayInitialDistanceKm: 240_000_000,
+    inspectionScaleMeters: 4.8,
+    description:
+      'Delivered the first successful U.S. Mars lander onto Chryse Planitia while its orbiter mapped over 1,400 orbits of Valles Marineris, Olympus Mons, and the Martian moons.',
   },
 ];
 
@@ -879,6 +930,14 @@ export const HELIOCENTRIC_BODIES: CelestialBodyDef[] = CELESTIAL_BODIES.filter(
 
 export const SPACECRAFT_BODIES: CelestialBodyDef[] = CELESTIAL_BODIES.filter(
   (b) => b.kind === 'spacecraft',
+);
+
+export const INNER_SYSTEM_PROBES: CelestialBodyDef[] = SPACECRAFT_BODIES.filter(
+  (b) => b.probeCategory === 'inner-system',
+);
+
+export const DEEP_SPACE_PROBES: CelestialBodyDef[] = SPACECRAFT_BODIES.filter(
+  (b) => b.probeCategory === 'deep-space',
 );
 
 export function getMoonsOf(parentId: BodyId): CelestialBodyDef[] {

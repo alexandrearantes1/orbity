@@ -20,6 +20,8 @@ import {
   EARTH_DEPARTURE_HOURS,
   evalLaunchAscentVecKm,
   getSpacecraftLaunchJd,
+  MARINER10_END_JD,
+  VIKING1_END_JD,
 } from '../astronomy/spacecraft';
 import {
   bvToRgb,
@@ -47,8 +49,10 @@ import { OrbitLinesManager } from './OrbitLines';
 import { createSolarGlowTexture } from './proceduralTextures';
 import {
   createCassiniHuygensModel,
+  createMariner10Model,
   createNewHorizonsModel,
   createParkerSolarProbeModel,
+  createViking1Model,
   createVoyagerModel,
   type SpacecraftModelBundle,
 } from './spacecraftModels';
@@ -464,11 +468,15 @@ export class SpaceScene {
         const bundle =
           def.spacecraftModel === 'cassini-huygens'
             ? createCassiniHuygensModel()
-            : def.spacecraftModel === 'parker-solar-probe'
-              ? createParkerSolarProbeModel()
-              : def.spacecraftModel === 'new-horizons'
-                ? createNewHorizonsModel()
-                : createVoyagerModel(def.spacecraftModel === 'voyager-2' ? 2 : 1);
+            : def.spacecraftModel === 'mariner-10'
+              ? createMariner10Model()
+              : def.spacecraftModel === 'viking-1'
+                ? createViking1Model()
+                : def.spacecraftModel === 'parker-solar-probe'
+                  ? createParkerSolarProbeModel()
+                  : def.spacecraftModel === 'new-horizons'
+                    ? createNewHorizonsModel()
+                    : createVoyagerModel(def.spacecraftModel === 'voyager-2' ? 2 : 1);
         this.scene.add(bundle.group);
         this.spacecraftRigs.set(def.id, { def, bundle });
         continue;
@@ -1050,9 +1058,10 @@ export class SpaceScene {
       this.launchRocketRig.setVariant(getLaunchVehicleForProbe(activeLaunch.vehicleProbeId));
     }
 
+    const isInnerProbe = BODY_MAP[this.missionReplay.probeId]?.probeCategory === 'inner-system';
     const hideThreshold =
       this.missionReplay.probeId === 'cassini-huygens' ? 0.56 : 0.4;
-    if (this.missionReplay.probeId === 'parker-solar-probe') {
+    if (isInnerProbe) {
       this.missionReplay.innerLabelsHidden = false;
     } else {
       this.missionReplay.innerLabelsHidden = clamped >= hideThreshold;
@@ -1168,6 +1177,12 @@ export class SpaceScene {
       this.missionReplay.progress >= 0.72
     ) {
       return 'saturn';
+    }
+    if (
+      this.missionReplay?.probeId === 'viking-1' &&
+      this.missionReplay.progress >= 0.58
+    ) {
+      return 'mars';
     }
     const preset = this.cameraController.activePreset;
     if (preset === 'earth-moon') return 'earth';
@@ -1440,7 +1455,7 @@ export class SpaceScene {
 
     if (
       this.missionReplay &&
-      this.missionReplay.probeId !== 'parker-solar-probe' &&
+      BODY_MAP[this.missionReplay.probeId]?.probeCategory !== 'inner-system' &&
       !this.missionReplay.innerLabelsHidden
     ) {
       const probeDistSun = snap.bodies[this.missionReplay.probeId]?.distanceToSunKm ?? 0;
@@ -1646,11 +1661,15 @@ export class SpaceScene {
         bundle.group.visible = false;
         continue;
       }
-      if (
-        def.id === 'cassini-huygens' &&
-        this.simJd > CASSINI_END_JD + 1.5 &&
-        this.missionReplay?.probeId !== 'cassini-huygens'
-      ) {
+      const retiredEndJd =
+        def.id === 'cassini-huygens'
+          ? CASSINI_END_JD + 1.5
+          : def.id === 'mariner-10'
+            ? MARINER10_END_JD + 2.0
+            : def.id === 'viking-1'
+              ? VIKING1_END_JD + 2.0
+              : null;
+      if (retiredEndJd !== null && this.simJd > retiredEndJd && this.missionReplay?.probeId !== def.id) {
         bundle.group.visible = false;
         continue;
       }
@@ -1759,11 +1778,15 @@ export class SpaceScene {
         if (d.kind === 'spacecraft') {
           const launchJd = getSpacecraftLaunchJd(d.id);
           if (launchJd !== null && this.simJd < launchJd) return false;
-          if (
-            d.id === 'cassini-huygens' &&
-            this.simJd > CASSINI_END_JD + 1.5 &&
-            this.missionReplay?.probeId !== 'cassini-huygens'
-          ) {
+          const retiredEndJd =
+            d.id === 'cassini-huygens'
+              ? CASSINI_END_JD + 1.5
+              : d.id === 'mariner-10'
+                ? MARINER10_END_JD + 2.0
+                : d.id === 'viking-1'
+                  ? VIKING1_END_JD + 2.0
+                  : null;
+          if (retiredEndJd !== null && this.simJd > retiredEndJd && this.missionReplay?.probeId !== d.id) {
             return false;
           }
           if (

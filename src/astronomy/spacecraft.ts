@@ -103,16 +103,20 @@ const SPACECRAFT_CONFIGS: Record<string, SpacecraftTrajectoryConfig> = {
 };
 
 export function isSpacecraftId(id: BodyId): boolean {
-  return id in SPACECRAFT_CONFIGS || id === 'parker-solar-probe' || id === 'cassini-huygens';
+  return (
+    id in SPACECRAFT_CONFIGS ||
+    id === 'parker-solar-probe' ||
+    id === 'cassini-huygens' ||
+    id === 'mariner-10' ||
+    id === 'viking-1'
+  );
 }
 
 export function getSpacecraftLaunchJd(id: BodyId): number | null {
-  if (id === 'parker-solar-probe') {
-    return PARKER_LAUNCH_JD;
-  }
-  if (id === 'cassini-huygens') {
-    return CASSINI_LAUNCH_JD;
-  }
+  if (id === 'parker-solar-probe') return PARKER_LAUNCH_JD;
+  if (id === 'cassini-huygens') return CASSINI_LAUNCH_JD;
+  if (id === 'mariner-10') return MARINER10_LAUNCH_JD;
+  if (id === 'viking-1') return VIKING1_LAUNCH_JD;
   return SPACECRAFT_CONFIGS[id]?.launchJd ?? null;
 }
 
@@ -128,6 +132,9 @@ export function getSpacecraftLaunchPadCoords(id: BodyId): LaunchPadCoords {
   }
   if (id === 'cassini-huygens') {
     return { latDeg: 28.562, lonDeg: -80.577, siteName: 'Cape Canaveral SLC-40, Florida' };
+  }
+  if (id === 'mariner-10') {
+    return { latDeg: 28.47, lonDeg: -80.539, siteName: 'Cape Canaveral LC-36B, Florida' };
   }
   if (id === 'new-horizons') {
     return { latDeg: 28.583, lonDeg: -80.583, siteName: 'Cape Canaveral SLC-41, Florida' };
@@ -188,7 +195,11 @@ export function getSpacecraftDepartureDir(
       ? getParkerBasePositionKm(refSampleJd, getPlanetPos)
       : id === 'cassini-huygens'
         ? getCassiniBasePositionKm(refSampleJd, getPlanetPos)
-        : evalOuterSpacecraftBaseKm(id, refSampleJd, getPlanetPos);
+        : id === 'mariner-10'
+          ? getMariner10BasePositionKm(refSampleJd, getPlanetPos)
+          : id === 'viking-1'
+            ? getViking1BasePositionKm(refSampleJd, getPlanetPos)
+            : evalOuterSpacecraftBaseKm(id, refSampleJd, getPlanetPos);
   return normVec(subVec(basePos, getPlanetPos('earth', refSampleJd)));
 }
 
@@ -203,7 +214,13 @@ export function evalLaunchAscentVecKm(
   tau: number,
   launchJd: number,
   getPlanetPos: (planetId: BodyId, tJd: number) => Vec3,
-): { offsetKm: Vec3; flightAxis: Vec3; padNormal: Vec3; departDir: Vec3 } {
+): {
+  offsetKm: Vec3;
+  flightAxis: Vec3;
+  padNormal: Vec3;
+  departDir: Vec3;
+  exitSpeedKmPerDay: number;
+} {
   const s = Math.max(0, Math.min(1, tau));
   const pad = getSpacecraftLaunchPadCoords(id);
   const padNormal = getEarthSurfaceNormalThreeYUp(
@@ -226,12 +243,16 @@ export function evalLaunchAscentVecKm(
       : normVec({ x: e1.z, y: 0, z: -e1.x });
 
   const turnEnd = 0.68;
-  const vTurnBase = (1_800 + phi * 3_600) / turnEnd;
-  const obtuseGain = 1.7 * smoothstep01(1.35, 2.75, phi);
-  const vEndTurn =
-    vTurnBase * 1.65 * (1 + obtuseGain * Math.pow(Math.sin(Math.min(Math.PI, phi)), 2));
+  const obtuseGain = 1.65 * smoothstep01(1.35, 2.75, phi);
+  const baseSpeed = (u: number): number => {
+    const psi = phi * smoothstep01(0, turnEnd, u);
+    const limbBoost =
+      1 + obtuseGain * Math.pow(Math.sin(Math.min(Math.PI * 0.5, psi)), 2);
+    // Smooth strictly-increasing speed from pad liftoff (0.38) to deploy/handoff (2.43)
+    return (0.38 + 2.05 * Math.pow(u, 1.3)) * limbBoost;
+  };
 
-  const integrateTo = (sEnd: number, straightGain: number): { x: number; y: number } => {
+  const integrateTo = (sEnd: number, scale: number): { x: number; y: number } => {
     let x = 6_390;
     let y = 0;
     if (sEnd <= 0) return { x, y };
@@ -240,31 +261,31 @@ export function evalLaunchAscentVecKm(
     for (let i = 0; i < steps; i++) {
       const u = (i + 0.5) * ds;
       const psi = phi * smoothstep01(0, turnEnd, u);
-      const q = Math.min(1, u / turnEnd);
-      const limbBoost = 1 + obtuseGain * Math.pow(Math.sin(Math.min(Math.PI, psi)), 2);
-      const vTurn = vTurnBase * Math.min(1.65, 0.35 + 1.3 * q) * limbBoost;
-      const v = u <= turnEnd ? vTurn : vEndTurn + straightGain * smoothstep01(turnEnd, 1.0, u);
+      const v = scale * baseSpeed(u);
       x += v * Math.cos(psi) * ds;
       y += v * Math.sin(psi) * ds;
     }
     return { x, y };
   };
 
-  // Solve straightGain analytically so |P(1.0)| === EARTH_HANDOFF_DIST_KM (29,000 km)
-  const pTurn = integrateTo(turnEnd, 0);
-  const baseStraightDist = vEndTurn * (1 - turnEnd);
-  const xBaseEnd = pTurn.x + baseStraightDist * Math.cos(phi);
-  const yBaseEnd = pTurn.y + baseStraightDist * Math.sin(phi);
-  const bProj = xBaseEnd * Math.cos(phi) + yBaseEnd * Math.sin(phi);
-  const cVal =
-    xBaseEnd * xBaseEnd + yBaseEnd * yBaseEnd - EARTH_HANDOFF_DIST_KM * EARTH_HANDOFF_DIST_KM;
-  const extraDist = Math.max(0, -bProj + Math.sqrt(Math.max(0, bProj * bProj - cVal)));
-  const straightGain = extraDist / (0.5 * (1 - turnEnd));
-
-  const pt = integrateTo(s, straightGain);
+  // Bisection solve so |P(1.0)| === EARTH_HANDOFF_DIST_KM (29,000 km) without velocity discontinuities
+  let lo = 1_000;
+  let hi = 120_000;
+  for (let it = 0; it < 24; it++) {
+    const mid = 0.5 * (lo + hi);
+    const p = integrateTo(1, mid);
+    if (Math.hypot(p.x, p.y) < EARTH_HANDOFF_DIST_KM) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  const scale = 0.5 * (lo + hi);
+  const pt = integrateTo(s, scale);
   const psiNow = phi * smoothstep01(0, turnEnd, s);
   const cosPsi = Math.cos(psiNow);
   const sinPsi = Math.sin(psiNow);
+  const launchDays = EARTH_DEPARTURE_HOURS / 24;
 
   return {
     offsetKm: {
@@ -279,6 +300,7 @@ export function evalLaunchAscentVecKm(
     },
     padNormal,
     departDir,
+    exitSpeedKmPerDay: (scale * baseSpeed(1.0)) / launchDays,
   };
 }
 
@@ -293,7 +315,7 @@ function evalWithEarthDepartureEnvelope(
   if (dtDays <= 0) {
     return getPlanetPos('earth', jd);
   }
-  if (dtDays >= 3.5) {
+  if (dtDays >= 4.2) {
     return evalBase(jd);
   }
 
@@ -309,34 +331,29 @@ function evalWithEarthDepartureEnvelope(
     return addVec(earthNow, offsetKm);
   }
 
-  const departDir = getSpacecraftDepartureDir(id, getPlanetPos);
-  const handoffOffset = evalLaunchAscentVecKm(id, 1, launchJd, getPlanetPos).offsetKm;
+  const handoff = evalLaunchAscentVecKm(id, 1, launchJd, getPlanetPos);
   const dayOneJd = launchJd + 1.0;
   const relDayOne = subVec(evalBase(dayOneJd), getPlanetPos('earth', dayOneJd));
-  const vRelKmPerDay = Math.max(
-    400_000,
-    Math.min(2_200_000, Math.hypot(relDayOne.x, relDayOne.y, relDayOne.z)),
-  );
+  const v0 = handoff.exitSpeedKmPerDay;
+  // Match exact handoff velocity at launchDays and accelerate monotonically without dipping
+  const vTarget = Math.max(v0, Math.min(2_200_000, Math.hypot(relDayOne.x, relDayOne.y, relDayOne.z)));
   const dtAfterLaunch = dtDays - launchDays;
-  const rampDays = 0.75;
-  const f0 = 0.32;
+  const rampDays = 0.55;
   const travelDistKm =
     dtAfterLaunch <= rampDays
       ? (() => {
           const q = dtAfterLaunch / rampDays;
-          // Exact integral of f0 + (1 - f0) * (3*q^2 - 2*q^3) from 0 to q for C2 smooth velocity ramp
-          return (
-            vRelKmPerDay * rampDays * (f0 * q + (1 - f0) * (q * q * q - 0.5 * q * q * q * q))
-          );
+          // Exact integral of v0 + (vTarget - v0) * (3*q^2 - 2*q^3) for C2 smooth monotonic velocity
+          return v0 * dtAfterLaunch + (vTarget - v0) * rampDays * (q * q * q - 0.5 * q * q * q * q);
         })()
-      : vRelKmPerDay * (rampDays * (f0 + 0.5 * (1 - f0)) + (dtAfterLaunch - rampDays));
+      : v0 * rampDays + (vTarget - v0) * rampDays * 0.5 + vTarget * (dtAfterLaunch - rampDays);
   const nearEarthPos = addVec(
     earthNow,
-    addVec(handoffOffset, scaleVec(departDir, travelDistKm)),
+    addVec(handoff.offsetKm, scaleVec(handoff.departDir, travelDistKm)),
   );
 
   const basePos = evalBase(jd);
-  const w = smoothstep01(launchDays, 3.5, dtDays);
+  const w = smoothstep01(launchDays + 0.35, 4.2, dtDays);
   return {
     x: nearEarthPos.x * (1 - w) + basePos.x * w,
     y: nearEarthPos.y * (1 - w) + basePos.y * w,
@@ -409,6 +426,24 @@ export function getSpacecraftPositionKm(
       jd,
       CASSINI_LAUNCH_JD,
       (tJd) => getCassiniBasePositionKm(tJd, getPlanetPos),
+      getPlanetPos,
+    );
+  }
+  if (id === 'mariner-10') {
+    return evalWithEarthDepartureEnvelope(
+      id,
+      jd,
+      MARINER10_LAUNCH_JD,
+      (tJd) => getMariner10BasePositionKm(tJd, getPlanetPos),
+      getPlanetPos,
+    );
+  }
+  if (id === 'viking-1') {
+    return evalWithEarthDepartureEnvelope(
+      id,
+      jd,
+      VIKING1_LAUNCH_JD,
+      (tJd) => getViking1BasePositionKm(tJd, getPlanetPos),
       getPlanetPos,
     );
   }
@@ -550,6 +585,12 @@ export function sampleSpacecraftTrajectoryKm(
   }
   if (id === 'cassini-huygens') {
     return sampleCassiniTrajectoryKm(currentJd, getPlanetPos);
+  }
+  if (id === 'mariner-10') {
+    return sampleMariner10TrajectoryKm(currentJd, getPlanetPos);
+  }
+  if (id === 'viking-1') {
+    return sampleViking1TrajectoryKm(currentJd, getPlanetPos);
   }
   const cfg = SPACECRAFT_CONFIGS[id];
   if (!cfg) return [];
@@ -1110,7 +1151,7 @@ function getCassiniBasePositionKm(
   switch (leg.lonShape) {
     case 'inward-assist':
       rKm = r0 + (r1 - r0) * (0.68 * u + 0.32 * u * u) + leg.radialBowAu * AU_KM * Math.sin(Math.PI * u);
-      lonRad = lon0 + dLon * (0.72 * u + 0.28 * u * u);
+      lonRad = lon0 + dLon * (0.48 * u + 0.52 * u * u);
       break;
     case 'aphelion-slow':
       rKm = r0 + (r1 - r0) * u + leg.radialBowAu * AU_KM * Math.sin(Math.PI * u);
@@ -1188,4 +1229,266 @@ function sampleCassiniTrajectoryKm(
   checkpointsSet.add(currentJd);
   const sortedJds = Array.from(checkpointsSet).sort((a, b) => a - b);
   return sortedJds.map((t) => getSpacecraftPositionKm('cassini-huygens', t, getPlanetPos));
+}
+
+export const MARINER10_LAUNCH_JD = dateToJulianDate(new Date('1973-11-03T05:45:00Z'));
+export const MARINER10_VENUS_JD = dateToJulianDate(new Date('1974-02-05T17:01:00Z'));
+export const MARINER10_M1_JD = dateToJulianDate(new Date('1974-03-29T20:47:00Z'));
+export const MARINER10_M2_JD = dateToJulianDate(new Date('1974-09-21T20:59:00Z'));
+export const MARINER10_M3_JD = dateToJulianDate(new Date('1975-03-16T22:39:00Z'));
+export const MARINER10_END_JD = dateToJulianDate(new Date('1975-03-24T12:21:00Z'));
+
+const MARINER10_PERIOD_DAYS = 176.04;
+const MARINER10_A_KM = 0.618 * AU_KM;
+const MARINER10_E = 0.252;
+const MARINER10_INC_RAD = 3.2 * DEG2RAD;
+
+function evalMariner10SpiralSegment(
+  jd: number,
+  t0: number,
+  t1: number,
+  p0: Vec3,
+  p1: Vec3,
+): Vec3 {
+  const r0 = Math.hypot(p0.x, p0.z);
+  const r1 = Math.hypot(p1.x, p1.z);
+  const lon0 = eclipticLonFromThreeYUp(p0);
+  const lon1 = eclipticLonFromThreeYUp(p1);
+  let dLon = normalizeRad(lon1 - lon0);
+  if (dLon < 0.05) dLon += TWO_PI;
+
+  const u = Math.max(0, Math.min(1, (jd - t0) / Math.max(1e-6, t1 - t0)));
+  // Smooth inward fall conserving angular speed boost toward inner planets
+  const rKm = r0 + (r1 - r0) * (0.76 * u + 0.24 * u * u);
+  const lonRad = lon0 + dLon * (0.72 * u + 0.28 * u * u);
+  const y = p0.y + (p1.y - p0.y) * smoothstep01(0, 1, u);
+  return {
+    x: rKm * Math.cos(lonRad),
+    y,
+    z: -rKm * Math.sin(lonRad),
+  };
+}
+
+function getMariner10BasePositionKm(
+  jd: number,
+  getPlanetPos: (planetId: BodyId, tJd: number) => Vec3,
+): Vec3 {
+  if (jd <= MARINER10_LAUNCH_JD) {
+    return getPlanetPos('earth', jd);
+  }
+  if (jd <= MARINER10_VENUS_JD) {
+    return evalMariner10SpiralSegment(
+      jd,
+      MARINER10_LAUNCH_JD,
+      MARINER10_VENUS_JD,
+      getPlanetPos('earth', MARINER10_LAUNCH_JD),
+      getPlanetPos('venus', MARINER10_VENUS_JD),
+    );
+  }
+  if (jd <= MARINER10_M1_JD) {
+    return evalMariner10SpiralSegment(
+      jd,
+      MARINER10_VENUS_JD,
+      MARINER10_M1_JD,
+      getPlanetPos('venus', MARINER10_VENUS_JD),
+      getPlanetPos('mercury', MARINER10_M1_JD),
+    );
+  }
+
+  // 176.04-day 2:1 Mercury resonant heliocentric orbit (perihelion near 0.462 AU, aphelion ~0.774 AU)
+  const m1Pos = getPlanetPos('mercury', MARINER10_M1_JD);
+  const varpi = eclipticLonFromThreeYUp(m1Pos);
+  const nodeRad = varpi - Math.PI * 0.45;
+  const meanAnomaly = ((jd - MARINER10_M1_JD) / MARINER10_PERIOD_DAYS) * TWO_PI;
+  const keplerBase = evalKeplerThreeYUp(
+    MARINER10_A_KM,
+    MARINER10_E,
+    MARINER10_INC_RAD,
+    nodeRad,
+    varpi,
+    meanAnomaly,
+  ).pos;
+
+  // Cosine-fade offset at Mercury I (1974-03-29), II (1974-09-21), III (1975-03-16)
+  let offset: Vec3 = { x: 0, y: 0, z: 0 };
+  for (const encounterJd of [MARINER10_M1_JD, MARINER10_M2_JD, MARINER10_M3_JD]) {
+    const dtAbs = Math.abs(jd - encounterJd);
+    if (dtAbs < 16) {
+      const mEnc = ((encounterJd - MARINER10_M1_JD) / MARINER10_PERIOD_DAYS) * TWO_PI;
+      const baseAtEnc = evalKeplerThreeYUp(
+        MARINER10_A_KM,
+        MARINER10_E,
+        MARINER10_INC_RAD,
+        nodeRad,
+        varpi,
+        mEnc,
+      ).pos;
+      const mercPos = getPlanetPos('mercury', encounterJd);
+      const fade =
+        jd < encounterJd && encounterJd === MARINER10_M1_JD
+          ? 1
+          : cosineFadeOut(dtAbs / 16);
+      offset = addVec(offset, scaleVec(subVec(mercPos, baseAtEnc), fade));
+    }
+  }
+  return addVec(keplerBase, offset);
+}
+
+function sampleMariner10TrajectoryKm(
+  currentJd: number,
+  getPlanetPos: (planetId: BodyId, tJd: number) => Vec3,
+): Vec3[] {
+  const deployJd = getSpacecraftDeployJd('mariner-10')!;
+  if (currentJd < deployJd) return [];
+
+  const startJd =
+    currentJd > MARINER10_END_JD + 180
+      ? Math.max(deployJd, currentJd - 2 * MARINER10_PERIOD_DAYS)
+      : deployJd;
+  const checkpointsSet = new Set<number>([startJd]);
+
+  if (startJd === deployJd) {
+    const launchHandoffJd = MARINER10_LAUNCH_JD + EARTH_DEPARTURE_HOURS / 24;
+    for (const frac of [0.25, 0.5, 0.75, 1.0]) {
+      const t = MARINER10_LAUNCH_JD + (launchHandoffJd - MARINER10_LAUNCH_JD) * frac;
+      if (t > deployJd && t < currentJd) checkpointsSet.add(t);
+    }
+    for (const offset of [0.35, 1.0, 3.0, 6.0]) {
+      const t = MARINER10_LAUNCH_JD + offset;
+      if (t > deployJd && t < currentJd) checkpointsSet.add(t);
+    }
+  }
+
+  for (const wp of [MARINER10_VENUS_JD, MARINER10_M1_JD, MARINER10_M2_JD, MARINER10_M3_JD]) {
+    if (wp > startJd && wp < currentJd) checkpointsSet.add(wp);
+  }
+
+  const totalSteps = 260;
+  for (let i = 1; i < totalSteps; i++) {
+    const t = startJd + ((currentJd - startJd) * i) / totalSteps;
+    checkpointsSet.add(t);
+  }
+  checkpointsSet.add(currentJd);
+  const sortedJds = Array.from(checkpointsSet).sort((a, b) => a - b);
+  return sortedJds.map((t) => getSpacecraftPositionKm('mariner-10', t, getPlanetPos));
+}
+
+export const VIKING1_LAUNCH_JD = dateToJulianDate(new Date('1975-08-20T21:22:00Z'));
+export const VIKING1_MOI_JD = dateToJulianDate(new Date('1976-06-19T23:40:00Z'));
+export const VIKING1_END_JD = dateToJulianDate(new Date('1980-08-07T00:00:00Z'));
+
+const MARS_AXIAL_TILT_DEG = 25.19;
+
+/**
+ * Local Mars-relative position (km, Three.js Y-up tilted to Mars's 25.19° equator)
+ * covering Mars Orbit Insertion (1976-06-19) through Orbiter end of mission (1980-08-07).
+ */
+export function getViking1MarsOffsetKm(jd: number): Vec3 {
+  if (jd <= VIKING1_MOI_JD) {
+    return evalViking1MarsTauOffsetKm(0);
+  }
+  const tau = Math.min(1, (jd - VIKING1_MOI_JD) / (VIKING1_END_JD - VIKING1_MOI_JD));
+  const extraRev = jd > VIKING1_END_JD ? ((jd - VIKING1_END_JD) / 365.25) * 1.8 * TWO_PI : 0;
+  return evalViking1MarsTauOffsetKm(tau, extraRev);
+}
+
+function evalViking1MarsTauOffsetKm(tau: number, extraTheta = 0): Vec3 {
+  const clampedTau = Math.max(0, Math.min(1, tau));
+  const theta = 0.25 + TWO_PI * (7.5 * clampedTau) + extraTheta;
+  const node = 0.4 + 1.45 * clampedTau;
+  const incRad = 38 * DEG2RAD;
+  const baseRadiusKm = 27_000 - 7_500 * smoothstep01(0, 0.85, clampedTau);
+  const rKm = Math.max(5_200, baseRadiusKm * (1 - 0.34 * Math.cos(theta - 0.6)));
+
+  const xOrb = rKm * Math.cos(theta);
+  const zOrb = -rKm * Math.sin(theta);
+  const yInc = -zOrb * Math.sin(incRad);
+  const zInc = zOrb * Math.cos(incRad);
+  const cosN = Math.cos(node);
+  const sinN = Math.sin(node);
+  return rotateByObliquityX(
+    {
+      x: xOrb * cosN + zInc * sinN,
+      y: yInc,
+      z: -xOrb * sinN + zInc * cosN,
+    },
+    MARS_AXIAL_TILT_DEG,
+  );
+}
+
+function getViking1BasePositionKm(
+  jd: number,
+  getPlanetPos: (planetId: BodyId, tJd: number) => Vec3,
+): Vec3 {
+  if (jd <= VIKING1_LAUNCH_JD) {
+    return getPlanetPos('earth', jd);
+  }
+  if (jd >= VIKING1_MOI_JD) {
+    return addVec(getPlanetPos('mars', jd), getViking1MarsOffsetKm(jd));
+  }
+
+  // Heliocentric Type II transfer from Earth (1975-08-20) to Mars MOI (1976-06-19)
+  const p0 = getPlanetPos('earth', VIKING1_LAUNCH_JD);
+  const p1 = addVec(getPlanetPos('mars', VIKING1_MOI_JD), evalViking1MarsTauOffsetKm(0));
+  const r0 = Math.hypot(p0.x, p0.z);
+  const r1 = Math.hypot(p1.x, p1.z);
+  const lon0 = eclipticLonFromThreeYUp(p0);
+  const lon1 = eclipticLonFromThreeYUp(p1);
+  let dLon = normalizeRad(lon1 - lon0);
+  if (dLon < 0.05) dLon += TWO_PI;
+
+  const u = Math.max(0, Math.min(1, (jd - VIKING1_LAUNCH_JD) / (VIKING1_MOI_JD - VIKING1_LAUNCH_JD)));
+  const rKm = r0 + (r1 - r0) * (1.26 * u - 0.26 * u * u);
+  const lonRad = lon0 + dLon * (1.2 * u - 0.2 * u * u);
+  const y = p0.y + (p1.y - p0.y) * smoothstep01(0, 1, u);
+  return {
+    x: rKm * Math.cos(lonRad),
+    y,
+    z: -rKm * Math.sin(lonRad),
+  };
+}
+
+function sampleViking1TrajectoryKm(
+  currentJd: number,
+  getPlanetPos: (planetId: BodyId, tJd: number) => Vec3,
+): Vec3[] {
+  const deployJd = getSpacecraftDeployJd('viking-1')!;
+  if (currentJd < deployJd) return [];
+
+  const checkpointsSet = new Set<number>([deployJd]);
+  const launchHandoffJd = VIKING1_LAUNCH_JD + EARTH_DEPARTURE_HOURS / 24;
+  for (const frac of [0.25, 0.5, 0.75, 1.0]) {
+    const t = VIKING1_LAUNCH_JD + (launchHandoffJd - VIKING1_LAUNCH_JD) * frac;
+    if (t > deployJd && t < currentJd) checkpointsSet.add(t);
+  }
+  for (const offset of [0.35, 1.0, 3.0, 8.0]) {
+    const t = VIKING1_LAUNCH_JD + offset;
+    if (t > deployJd && t < currentJd) checkpointsSet.add(t);
+  }
+
+  const helioEnd = Math.min(currentJd, VIKING1_MOI_JD);
+  const helioStart = Math.min(helioEnd, VIKING1_LAUNCH_JD + 10.0);
+  const helioSteps = currentJd <= VIKING1_MOI_JD ? 160 : 120;
+  if (helioEnd > helioStart) {
+    for (let i = 0; i <= helioSteps; i++) {
+      const t = helioStart + ((helioEnd - helioStart) * i) / helioSteps;
+      if (t > deployJd && t < currentJd) checkpointsSet.add(t);
+    }
+  }
+  if (VIKING1_MOI_JD > deployJd && VIKING1_MOI_JD < currentJd) {
+    checkpointsSet.add(VIKING1_MOI_JD);
+  }
+
+  if (currentJd > VIKING1_MOI_JD) {
+    const marsTourEnd = Math.min(currentJd, VIKING1_END_JD);
+    const marsSteps = 440;
+    for (let i = 1; i <= marsSteps; i++) {
+      const t = VIKING1_MOI_JD + ((marsTourEnd - VIKING1_MOI_JD) * i) / marsSteps;
+      if (t <= currentJd) checkpointsSet.add(t);
+    }
+  }
+
+  checkpointsSet.add(currentJd);
+  const sortedJds = Array.from(checkpointsSet).sort((a, b) => a - b);
+  return sortedJds.map((t) => getSpacecraftPositionKm('viking-1', t, getPlanetPos));
 }
