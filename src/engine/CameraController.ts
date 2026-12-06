@@ -523,25 +523,13 @@ export class CameraController {
         z: earthPos.z * (1 - wLocal) + earthMoonAnchor.z * wLocal,
       };
 
-      // Near outer giant encounters, bias focus toward the probe & planet slingshot
-      let minEncounterAu = Infinity;
-      if (!isParker && u >= moonEndU) {
-        const planets: BodyId[] = ['jupiter', 'saturn', 'uranus', 'neptune', 'pluto'];
-        for (const pId of planets) {
-          const pPos = snapshot.bodies[pId]?.positionKm;
-          if (!pPos) continue;
-          const dAu =
-            Math.hypot(probePos.x - pPos.x, probePos.y - pPos.y, probePos.z - pPos.z) / AU_KM;
-          if (dAu < minEncounterAu) minEncounterAu = dAu;
-        }
-      }
-      const encounterFactor = smoothstep(3.8, 0.4, minEncounterAu);
       const leaveEarth = smoothstep(moonEndU - 0.04, moonEndU + 0.14, u);
       const distLeave = Math.pow(leaveEarth, 0.52);
       const focusLeave = leaveEarth * leaveEarth;
+      // Steady cinematic focus near the outer probe with the Solar System kept in the background
       const probeBias = isParker
         ? 0.30 * (1 - smoothstep(0.32, 0.52, u))
-        : (0.44 + 0.18 * encounterFactor) * smoothstep(moonEndU - 0.02, moonEndU + 0.20, u);
+        : 0.62 * smoothstep(moonEndU - 0.02, moonEndU + 0.22, u);
 
       const deepFocus: Vec3 = {
         x: sunPos.x * (1 - probeBias) + probePos.x * probeBias,
@@ -592,7 +580,7 @@ export class CameraController {
           // Fixed, stable Sun-centred framing (no zoom pumping while orbiting)
           deepDistKm = 3.4 * AU_KM;
         } else {
-          deepDistKm = Math.max(320_000_000, focusToProbeKm * 4.1, focusToSunKm * 3.5);
+          deepDistKm = Math.max(320_000_000, focusToSunKm * 3.25, focusToProbeKm * 3.85);
         }
 
         // Distance widens ahead of focus slide, plus unconditional probe visibility floor
@@ -628,10 +616,10 @@ export class CameraController {
               0.016 * (1 - leaveEarth) +
               (0.045 + 0.045 * saturnSide + 0.04 * interstellarEase) * leaveEarth;
           } else {
-            const cruisePolar = 1.02 + 0.14 * smoothstep(0.45, 0.78, u);
+            const cruisePolar = 1.04 + 0.12 * smoothstep(0.48, 0.80, u);
             targetPolarAngle = this.targetPolar * (1 - leaveEarth) + cruisePolar * leaveEarth;
             azRate =
-              0.016 * (1 - leaveEarth) + (0.045 + 0.03 * smoothstep(0.75, 1.0, u)) * leaveEarth;
+              0.016 * (1 - leaveEarth) + (0.032 + 0.014 * smoothstep(0.75, 1.0, u)) * leaveEarth;
           }
           this.targetPolar += (targetPolarAngle - this.targetPolar) * (1 - Math.exp(-2.2 * dt));
         }

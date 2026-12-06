@@ -12,6 +12,7 @@ import {
   getMissionReplayDurationSec,
   jdToReplayProgress,
 } from '../astronomy/missionReplay';
+import { getFlybyPhotosForProbe, type FlybyPhotoEvent } from '../astronomy/flybyPhotos';
 import {
   DEPLOY_LAUNCH_T,
   EARTH_DEPARTURE_HOURS,
@@ -109,6 +110,12 @@ export interface MissionReplayStateInfo {
   effectiveSpeed: number;
 }
 
+export interface ActiveFlybyPhoto {
+  photo: FlybyPhotoEvent;
+  originX: number;
+  originY: number;
+}
+
 export interface SceneCallbacks {
   onSnapshot: (snapshot: SystemSnapshot) => void;
   onOverlayFrame: (overlay: FrameOverlayData) => void;
@@ -117,8 +124,19 @@ export interface SceneCallbacks {
   onLoadProgress?: (progress: LoadProgress) => void;
   onMissionReplayState?: (state: MissionReplayStateInfo | null) => void;
   onMissionReplayFinished?: () => void;
+  onFlybyPhoto?: (active: ActiveFlybyPhoto | null) => void;
   onBirthdayReached?: (snapshot: SystemSnapshot) => void;
 }
+
+const INNER_SYSTEM_BODY_IDS = new Set<BodyId>([
+  'mercury',
+  'venus',
+  'earth',
+  'mars',
+  'moon',
+  'phobos',
+  'deimos',
+]);
 
 export interface LayerVisibility {
   orbits: boolean;
@@ -886,6 +904,9 @@ export class SpaceScene {
     phaseLabel: string;
     awaitingEarthFrame: boolean;
     framingHoldSec: number;
+    innerLabelsHidden: boolean;
+    shownPhotoIds: Set<string>;
+    photoHoldSec: number;
   } | null = null;
   private lastReplayStateEmitMs = 0;
   private activeLaunchVariantProbeId: BodyId | null = null;
@@ -932,7 +953,11 @@ export class SpaceScene {
       phaseLabel: waitLabel,
       awaitingEarthFrame: true,
       framingHoldSec: 0.35,
+      innerLabelsHidden: false,
+      shownPhotoIds: new Set<string>(),
+      photoHoldSec: 0,
     };
+    this.callbacks.onFlybyPhoto?.(null);
     this.paused = false;
     this.simJd = frame0.jd;
     this.orbitLines.invalidateSpacecraftTracks();
@@ -970,6 +995,16 @@ export class SpaceScene {
     this.missionReplay.awaitingEarthFrame = false;
     this.missionReplay.progress = clamped;
     this.missionReplay.phaseLabel = frame.phaseLabel;
+    this.missionReplay.photoHoldSec = 0;
+    if (this.missionReplay.probeId !== 'parker-solar-probe' && clamped < 0.36) {
+      this.missionReplay.innerLabelsHidden = false;
+    }
+    for (const p of getFlybyPhotosForProbe(this.missionReplay.probeId)) {
+      if (p.triggerJd > frame.jd) {
+        this.missionReplay.shownPhotoIds.delete(p.id);
+      }
+    }
+    this.callbacks.onFlybyPhoto?.(null);
     this.simJd = frame.jd;
     if (this.birthdayJd !== null && Math.abs(this.simJd - this.birthdayJd) > 0.08) {
       this.birthdayTriggered = false;
@@ -992,7 +1027,15 @@ export class SpaceScene {
     this.launchRocketRig.group.visible = false;
     this.launchRocketRig.trailLine.visible = false;
     this.cameraController.stopMissionReplayView();
+    this.callbacks.onFlybyPhoto?.(null);
     this.callbacks.onMissionReplayState?.(null);
+  }
+
+  public dismissFlybyPhoto(): void {
+    if (this.missionReplay) {
+      this.missionReplay.photoHoldSec = 0;
+    }
+    this.callbacks.onFlybyPhoto?.(null);
   }
 
   public setAutopilot(enabled: boolean): void {
@@ -1176,6 +1219,12 @@ export class SpaceScene {
               });
             }
           }
+        } else if (this.missionReplay.photoHoldSec > 0) {
+          this.missionReplay.photoHoldSec -= dt;
+          if (this.missionReplay.photoHoldSec <= 0) {
+            this.missionReplay.photoHoldSec = 0;
+            this.callbacks.onFlybyPhoto?.(null);
+          }
         } else {
           const dir = this.timeSpeed < 0 ? -1 : 1;
           const nextU = this.missionReplay.progress + dir * (dt / this.missionReplay.durationSec);
@@ -1186,6 +1235,7 @@ export class SpaceScene {
             this.launchRocketRig.trailLine.visible = false;
             this.cameraController.stopMissionReplayView();
             this.timeSpeed = 1;
+            this.callbacks.onFlybyPhoto?.(null);
             this.callbacks.onMissionReplayState?.(null);
             this.callbacks.onMissionReplayFinished?.();
           } else if (nextU <= 0) {
@@ -1206,23 +1256,90 @@ export class SpaceScene {
               effectiveSpeed: frame0.effectiveSpeedSecPerSec,
             });
           } else {
-            this.missionReplay.progress = nextU;
             const frame = evaluateMissionReplay(
               this.missionReplay.probeId,
               nextU,
               this.missionReplay.targetEndJd,
             );
-            this.simJd = frame.jd;
-            this.missionReplay.phaseLabel = frame.phaseLabel;
-            this.cameraController.setReplayProgress(nextU);
-            if (nowMs - this.lastReplayStateEmitMs > 70) {
-              this.lastReplayStateEmitMs = nowMs;
+            let triggeredPhoto: FlybyPhotoEvent | null = null;
+            if (dir > 0) {
+              for (const photo of getFlybyPhotosForProbe(this.missionReplay.probeId)) {
+                if (
+                  !this.missionReplay.shownPhotoIds.has(photo.id) &&
+                  prevJd < photo.triggerJd &&
+                  frame.jd >= photo.triggerJd
+                ) {
+                  triggeredPhoto = photo;
+                  break;
+                }
+              }
+            }
+
+            if (triggeredPhoto) {
+              this.missionReplay.shownPhotoIds.add(triggeredPhoto.id);
+              const snapU = jdToReplayProgress(
+                this.missionReplay.probeId,
+                triggeredPhoto.triggerJd,
+                this.missionReplay.targetEndJd,
+              );
+              const snapFrame = evaluateMissionReplay(
+                this.missionReplay.probeId,
+                snapU,
+                this.missionReplay.targetEndJd,
+              );
+              this.missionReplay.progress = snapU;
+              this.missionReplay.phaseLabel = snapFrame.phaseLabel;
+              this.missionReplay.photoHoldSec = 3.2;
+              this.simJd = triggeredPhoto.triggerJd;
+              this.cameraController.setReplayProgress(snapU);
+
+              const photoSnap = evaluateSystem(this.simJd);
+              const originKmSnap = this.cameraController.currentFocusKm;
+              const pKm = photoSnap.bodies[this.missionReplay.probeId]?.positionKm;
+              const widthPx = this.container.clientWidth || window.innerWidth;
+              const heightPx = this.container.clientHeight || window.innerHeight;
+              let originX = widthPx * 0.5;
+              let originY = heightPx * 0.5;
+              if (pKm) {
+                const proj = this.projectToScreen(
+                  new THREE.Vector3(
+                    (pKm.x - originKmSnap.x) * KM_TO_UNIT,
+                    (pKm.y - originKmSnap.y) * KM_TO_UNIT,
+                    (pKm.z - originKmSnap.z) * KM_TO_UNIT,
+                  ),
+                  widthPx,
+                  heightPx,
+                );
+                if (proj.inFront) {
+                  originX = proj.x;
+                  originY = proj.y;
+                }
+              }
+              this.callbacks.onFlybyPhoto?.({
+                photo: triggeredPhoto,
+                originX,
+                originY,
+              });
               this.callbacks.onMissionReplayState?.({
                 probeId: this.missionReplay.probeId,
-                progress: nextU,
-                phaseLabel: frame.phaseLabel,
-                effectiveSpeed: frame.effectiveSpeedSecPerSec,
+                progress: snapU,
+                phaseLabel: snapFrame.phaseLabel,
+                effectiveSpeed: snapFrame.effectiveSpeedSecPerSec,
               });
+            } else {
+              this.missionReplay.progress = nextU;
+              this.simJd = frame.jd;
+              this.missionReplay.phaseLabel = frame.phaseLabel;
+              this.cameraController.setReplayProgress(nextU);
+              if (nowMs - this.lastReplayStateEmitMs > 70) {
+                this.lastReplayStateEmitMs = nowMs;
+                this.callbacks.onMissionReplayState?.({
+                  probeId: this.missionReplay.probeId,
+                  progress: nextU,
+                  phaseLabel: frame.phaseLabel,
+                  effectiveSpeed: frame.effectiveSpeedSecPerSec,
+                });
+              }
             }
           }
         }
@@ -1253,6 +1370,17 @@ export class SpaceScene {
 
     const snap = evaluateSystem(this.simJd);
     this.currentSnapshot = snap;
+
+    if (
+      this.missionReplay &&
+      this.missionReplay.probeId !== 'parker-solar-probe' &&
+      !this.missionReplay.innerLabelsHidden
+    ) {
+      const probeDistSun = snap.bodies[this.missionReplay.probeId]?.distanceToSunKm ?? 0;
+      if (this.missionReplay.progress >= 0.4 || probeDistSun > 2.2 * AU_KM) {
+        this.missionReplay.innerLabelsHidden = true;
+      }
+    }
 
     const focusedId = BODY_MAP[this.cameraController.activePreset]
       ? this.cameraController.activePreset
@@ -1546,6 +1674,9 @@ export class SpaceScene {
     if (this.layers.beacons) {
       const candidates = CELESTIAL_BODIES.filter((d) => {
         if (d.id === 'moon' && hideMoonInReplay) return false;
+        if (this.missionReplay?.innerLabelsHidden && INNER_SYSTEM_BODY_IDS.has(d.id)) {
+          return false;
+        }
         if (d.kind === 'spacecraft') {
           const launchJd = getSpacecraftLaunchJd(d.id);
           if (launchJd !== null && this.simJd < launchJd) return false;

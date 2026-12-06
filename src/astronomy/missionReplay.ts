@@ -58,6 +58,7 @@ function buildRawKeyframes(probeId: BodyId, endJd: number): ReplayKeyframe[] {
         { u: 0.0, jd: V1_LAUNCH_JD, label: 'Ignition & Liftoff · Titan IIIE', shortLabel: 'Launch' },
         { u: LAUNCH_PHASE_END_U, jd: V1_LAUNCH_JD + twoHalfHours, label: 'Spacecraft Separation · Earth Rotation' },
         { u: EARTH_MOON_END_U, jd: V1_LAUNCH_JD + 4.0, label: 'Earth–Moon Departure · Passing Lunar Orbit', shortLabel: 'Moon' },
+        { u: 0.34, jd: V1_LAUNCH_JD + 16.0, label: 'Deep Space Cruise · Leaving Earth Behind' },
         { u: 0.48, jd: dateToJulianDate(new Date('1979-03-05T12:05:00Z')), label: 'Jupiter Gravity Assist', shortLabel: 'Jupiter' },
         { u: 0.64, jd: dateToJulianDate(new Date('1980-11-12T23:46:00Z')), label: 'Saturn Flyby · +35.6° Climb Above Ecliptic', shortLabel: 'Saturn' },
         { u: 0.84, jd: dateToJulianDate(new Date('2012-08-25T00:00:00Z')), label: 'Heliopause · Interstellar Entry', shortLabel: 'Interstellar' },

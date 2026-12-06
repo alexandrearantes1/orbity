@@ -15,6 +15,7 @@ import {
   EarthBirthdayAlert,
   type EarthBirthdayAlertHandle,
 } from './components/EarthBirthdayAlert';
+import { FlybyPhotoModal } from './components/FlybyPhotoModal';
 import { HudOverlay } from './components/HudOverlay';
 import { LoadingOverlay } from './components/LoadingOverlay';
 import { ScaleBar, type ScaleBarHandle } from './components/ScaleBar';
@@ -22,12 +23,14 @@ import { SpaceCanvas } from './components/SpaceCanvas';
 import { TelemetryPanel } from './components/TelemetryPanel';
 import { TimeControls } from './components/TimeControls';
 import type {
+  ActiveFlybyPhoto,
   FrameOverlayData,
   LayerVisibility,
   LoadProgress,
   MissionReplayStateInfo,
   SpaceScene,
 } from './engine/SpaceScene';
+import { unlockAudio } from './utils/cameraShutterSound';
 
 const PLANET_KEY_MAP: Record<string, PresetId> = {
   '0': 'solar-system',
@@ -60,6 +63,7 @@ export function App() {
   const [missionReplayState, setMissionReplayState] = useState<MissionReplayStateInfo | null>(
     null,
   );
+  const [activeFlybyPhoto, setActiveFlybyPhoto] = useState<ActiveFlybyPhoto | null>(null);
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [timelineAnchorJd, setTimelineAnchorJd] = useState(() =>
     dateToJulianDate(new Date()),
@@ -177,9 +181,11 @@ export function App() {
   }, []);
 
   const handleStartMissionReplay = useCallback((probeId: BodyId) => {
+    unlockAudio();
     setAutopilot(false);
     setAutopilotCaption('');
     setBirthdayTransmission(null);
+    setActiveFlybyPhoto(null);
     setPaused(false);
     setActivePreset(probeId);
     setTimelineOpen(true);
@@ -311,6 +317,7 @@ export function App() {
         onLoadProgress={setLoadProgress}
         onMissionReplayState={setMissionReplayState}
         onMissionReplayFinished={handleMissionReplayFinished}
+        onFlybyPhoto={setActiveFlybyPhoto}
         onBirthdayReached={handleBirthdayReached}
         paused={paused}
         timeSpeed={timeSpeed}
@@ -321,6 +328,11 @@ export function App() {
       <LoadingOverlay progress={loadProgress} />
 
       <BeaconLayer ref={beaconRef} onSelectBody={handleSelectPreset} />
+
+      <FlybyPhotoModal
+        active={activeFlybyPhoto}
+        onDismiss={() => sceneRef.current?.dismissFlybyPhoto()}
+      />
 
       <EarthBirthdayAlert
         ref={earthAlertRef}

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { PresetId, ScaleMode, SystemSnapshot } from '../astronomy/types';
 import {
   SpaceScene,
+  type ActiveFlybyPhoto,
   type FrameOverlayData,
   type LayerVisibility,
   type LoadProgress,
@@ -17,6 +18,7 @@ interface SpaceCanvasProps {
   onLoadProgress: (progress: LoadProgress) => void;
   onMissionReplayState: (state: MissionReplayStateInfo | null) => void;
   onMissionReplayFinished: () => void;
+  onFlybyPhoto: (active: ActiveFlybyPhoto | null) => void;
   onBirthdayReached: (snapshot: SystemSnapshot) => void;
   paused: boolean;
   timeSpeed: number;
@@ -33,6 +35,7 @@ export function SpaceCanvas({
   onLoadProgress,
   onMissionReplayState,
   onMissionReplayFinished,
+  onFlybyPhoto,
   onBirthdayReached,
   paused,
   timeSpeed,
@@ -51,6 +54,7 @@ export function SpaceCanvas({
     onLoadProgress,
     onMissionReplayState,
     onMissionReplayFinished,
+    onFlybyPhoto,
     onBirthdayReached,
   });
   callbacksRef.current = {
@@ -62,6 +66,7 @@ export function SpaceCanvas({
     onLoadProgress,
     onMissionReplayState,
     onMissionReplayFinished,
+    onFlybyPhoto,
     onBirthdayReached,
   };
 
@@ -78,6 +83,7 @@ export function SpaceCanvas({
       onLoadProgress: (prog) => callbacksRef.current.onLoadProgress(prog),
       onMissionReplayState: (st) => callbacksRef.current.onMissionReplayState(st),
       onMissionReplayFinished: () => callbacksRef.current.onMissionReplayFinished(),
+      onFlybyPhoto: (active) => callbacksRef.current.onFlybyPhoto(active),
       onBirthdayReached: (s) => callbacksRef.current.onBirthdayReached(s),
     });
 

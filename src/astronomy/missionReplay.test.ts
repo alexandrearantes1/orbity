@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { FLYBY_PHOTOS, getFlybyPhotosForProbe } from './flybyPhotos';
 import {
   evaluateMissionReplay,
   getActiveLaunchWindow,
@@ -54,5 +55,34 @@ describe('Mission Replay Non-Linear PCHIP Timeline', () => {
     const v1Start = getActiveLaunchWindow('voyager-1', 0.05);
     expect(v1Start?.vehicleProbeId).toBe('voyager-1');
     expect(getActiveLaunchWindow('voyager-1', 0.25)).toBeNull();
+  });
+
+  it('registers exact NASA flyby photos for each probe with matching public assets', () => {
+    expect(getFlybyPhotosForProbe('voyager-1').map((p) => p.targetName)).toEqual([
+      'Jupiter',
+      'Saturn',
+    ]);
+    expect(getFlybyPhotosForProbe('voyager-2').map((p) => p.targetName)).toEqual([
+      'Jupiter',
+      'Saturn',
+      'Uranus',
+      'Neptune',
+    ]);
+    expect(getFlybyPhotosForProbe('new-horizons').map((p) => p.targetName)).toEqual([
+      'Jupiter',
+      'Pluto',
+    ]);
+    expect(getFlybyPhotosForProbe('parker-solar-probe').map((p) => p.targetName)).toEqual([
+      'Mercury',
+      'Venus',
+      'Sun',
+    ]);
+
+    expect(FLYBY_PHOTOS.length).toBe(11);
+    const assetModules = import.meta.glob('../../public/flyby-photos/*.jpg');
+    for (const photo of FLYBY_PHOTOS) {
+      const key = `../../public/${photo.imagePath}`;
+      expect(assetModules).toHaveProperty(key);
+    }
   });
 });

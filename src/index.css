@@ -1299,3 +1299,179 @@ body,
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
 }
+
+/* Flyby Spacecraft Photograph Card */
+.flyby-photo-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 32;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.flyby-shutter-flash {
+  position: fixed;
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  margin-top: -11px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, rgba(125, 211, 252, 0.55) 55%, transparent 75%);
+  animation: orbity-shutter-flash 460ms ease-out forwards;
+}
+
+@keyframes orbity-shutter-flash {
+  0% {
+    transform: scale(0.4);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(5.4);
+    opacity: 0;
+  }
+}
+
+.flyby-photo-card {
+  position: relative;
+  margin-bottom: 10vh;
+  width: min(360px, 84vw);
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(125, 211, 252, 0.42);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72), 0 0 32px rgba(56, 189, 248, 0.18);
+  cursor: pointer;
+  animation: orbity-photo-emerge 440ms cubic-bezier(0.18, 1.15, 0.3, 1) forwards;
+  transition: opacity 340ms ease, transform 340ms ease;
+}
+
+.flyby-photo-card.is-leaving {
+  opacity: 0;
+  transform: scale(0.84) translateY(-10px);
+}
+
+@keyframes orbity-photo-emerge {
+  0% {
+    opacity: 0;
+    transform: translate(var(--flyby-dx, 0px), var(--flyby-dy, 0px)) scale(0.08);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0px, 0px) scale(1);
+  }
+}
+
+.flyby-photo-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px 7px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.flyby-photo-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: #7dd3fc;
+}
+
+.flyby-photo-sep {
+  opacity: 0.5;
+}
+
+.flyby-photo-target {
+  color: #fde68a;
+  font-weight: 600;
+}
+
+.flyby-photo-meta-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.flyby-photo-date {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+.flyby-photo-close {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  cursor: pointer;
+  padding: 1px;
+}
+
+.flyby-photo-close:hover {
+  color: var(--text-primary);
+}
+
+.flyby-photo-frame {
+  background: #02040a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-height: 290px;
+  overflow: hidden;
+}
+
+.flyby-photo-img {
+  width: 100%;
+  max-height: 290px;
+  object-fit: cover;
+  display: block;
+}
+
+.flyby-photo-caption {
+  padding: 9px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.flyby-photo-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.flyby-photo-credit {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-secondary);
+}
+
+.flyby-photo-progress-track {
+  height: 2.5px;
+  width: 100%;
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.flyby-photo-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #fbbf24);
+  transform-origin: left center;
+  animation: orbity-photo-countdown 3.1s linear forwards;
+}
+
+@keyframes orbity-photo-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
