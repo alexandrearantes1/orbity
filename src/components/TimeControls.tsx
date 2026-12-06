@@ -1,0 +1,492 @@
+import {
+  Cake,
+  Calendar,
+  History,
+  Pause,
+  Play,
+  Rewind,
+  RotateCcw,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { BirthdayConfig } from '../astronomy/birthday';
+import { BODY_MAP, SPACECRAFT_BODIES } from '../astronomy/catalog';
+import { ASTRONOMICAL_EVENTS } from '../astronomy/ephemeris';
+import {
+  evaluateMissionReplay,
+  getMissionMilestones,
+  getMissionReplayDurationSec,
+  jdToReplayProgress,
+} from '../astronomy/missionReplay';
+import { dateToJulianDate, formatUtcDate } from '../astronomy/time';
+import type { AstroEvent, BodyId, PresetId } from '../astronomy/types';
+import type { MissionReplayStateInfo } from '../engine/SpaceScene';
+
+interface TimeControlsProps {
+  jd: number;
+  paused: boolean;
+  timeSpeed: number;
+  activePreset: PresetId;
+  missionReplayState: MissionReplayStateInfo | null;
+  timelineOpen: boolean;
+  timelineAnchorJd: number;
+  birthdayConfig: BirthdayConfig | null;
+  onTogglePause: () => void;
+  onToggleReverse: () => void;
+  onSetSpeedMagnitude: (speed: number) => void;
+  onJumpToNow: () => void;
+  onSelectEvent: (event: AstroEvent) => void;
+  onStartMissionReplay: (probeId: BodyId) => void;
+  onToggleTimeline: () => void;
+  onScrubJd: (jd: number) => void;
+  onScrubReplayProgress: (u: number) => void;
+  onSaveBirthday: (cfg: BirthdayConfig) => void;
+  onLaunchToBirthday: (cfg: BirthdayConfig) => void;
+  onClearBirthday: () => void;
+}
+
+const SPEED_PRESETS = [
+  { label: '1×', value: 1 },
+  { label: '1m/s', value: 60 },
+  { label: '1h/s', value: 3600 },
+  { label: '1d/s', value: 86400 },
+  { label: '1w/s', value: 604800 },
+  { label: '1mo/s', value: 2592000 },
+  { label: '3mo/s', value: 7776000 },
+  { label: '1yr/s', value: 31557600 },
+];
+
+type ScrubSpan = '30d' | '1yr' | 'all';
+
+const MIN_ERA_JD = dateToJulianDate(new Date('1975-01-01T00:00:00Z'));
+const MAX_ERA_JD = dateToJulianDate(new Date('2030-12-31T23:59:59Z'));
+
+function formatShortMonthYear(jd: number): string {
+  const ms = (jd - 2440587.5) * 86400 * 1000;
+  const d = new Date(ms);
+  const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+  return `${mon} ${d.getUTCFullYear()}`;
+}
+
+export function TimeControls({
+  jd,
+  paused,
+  timeSpeed,
+  activePreset,
+  missionReplayState,
+  timelineOpen,
+  timelineAnchorJd,
+  birthdayConfig,
+  onTogglePause,
+  onToggleReverse,
+  onSetSpeedMagnitude,
+  onJumpToNow,
+  onSelectEvent,
+  onStartMissionReplay,
+  onToggleTimeline,
+  onScrubJd,
+  onScrubReplayProgress,
+  onSaveBirthday,
+  onLaunchToBirthday,
+  onClearBirthday,
+}: TimeControlsProps) {
+  const [eventsOpen, setEventsOpen] = useState(false);
+  const [birthdayOpen, setBirthdayOpen] = useState(false);
+  const [scrubSpan, setScrubSpan] = useState<ScrubSpan>('30d');
+
+  const [bDate, setBDate] = useState(birthdayConfig?.date ?? '1995-07-20');
+  const [bTime, setBTime] = useState(birthdayConfig?.time ?? '');
+  const [bName, setBName] = useState(birthdayConfig?.name ?? '');
+  const [bTz, setBTz] = useState<'local' | 'utc'>(birthdayConfig?.timezone ?? 'local');
+
+  useEffect(() => {
+    if (birthdayConfig) {
+      setBDate(birthdayConfig.date);
+      setBTime(birthdayConfig.time ?? '');
+      setBName(birthdayConfig.name ?? '');
+      setBTz(birthdayConfig.timezone);
+    }
+  }, [birthdayConfig]);
+
+  const isReversed = timeSpeed < 0;
+  const absSpeed = Math.abs(timeSpeed);
+  const todayJd = dateToJulianDate(new Date());
+
+  const activeProbeId: BodyId | null =
+    missionReplayState?.probeId ??
+    (BODY_MAP[activePreset]?.kind === 'spacecraft' ? activePreset : null);
+
+  const showScrubber = timelineOpen || Boolean(missionReplayState);
+
+  let sliderValue = 500;
+  let leftLabel = '';
+  let rightLabel = '';
+  let milestones: ReturnType<typeof getMissionMilestones> = [];
+
+  if (showScrubber && activeProbeId) {
+    milestones = getMissionMilestones(activeProbeId, todayJd);
+    const u =
+      missionReplayState?.probeId === activeProbeId
+        ? missionReplayState.progress
+        : jdToReplayProgress(activeProbeId, jd, todayJd);
+    sliderValue = Math.round(u * 1000);
+    leftLabel = `${BODY_MAP[activeProbeId]?.launchIso ?? 'Launch'}`;
+    rightLabel = 'Today';
+  } else if (showScrubber) {
+    let minJd = MIN_ERA_JD;
+    let maxJd = MAX_ERA_JD;
+    if (scrubSpan === '30d') {
+      minJd = timelineAnchorJd - 30;
+      maxJd = timelineAnchorJd + 30;
+    } else if (scrubSpan === '1yr') {
+      minJd = timelineAnchorJd - 182.625;
+      maxJd = timelineAnchorJd + 182.625;
+    }
+    const clampedFrac = Math.max(0, Math.min(1, (jd - minJd) / Math.max(1e-6, maxJd - minJd)));
+    sliderValue = Math.round(clampedFrac * 1000);
+    leftLabel = formatShortMonthYear(minJd);
+    rightLabel = formatShortMonthYear(maxJd);
+  }
+
+  const handleSliderChange = (rawVal: number) => {
+    const frac = Math.max(0, Math.min(1, rawVal / 1000));
+    if (activeProbeId) {
+      if (missionReplayState) {
+        onScrubReplayProgress(frac);
+      } else {
+        const frame = evaluateMissionReplay(activeProbeId, frac, todayJd);
+        onScrubJd(frame.jd);
+      }
+      return;
+    }
+
+    let minJd = MIN_ERA_JD;
+    let maxJd = MAX_ERA_JD;
+    if (scrubSpan === '30d') {
+      minJd = timelineAnchorJd - 30;
+      maxJd = timelineAnchorJd + 30;
+    } else if (scrubSpan === '1yr') {
+      minJd = timelineAnchorJd - 182.625;
+      maxJd = timelineAnchorJd + 182.625;
+    }
+    onScrubJd(minJd + (maxJd - minJd) * frac);
+  };
+
+  const buildBirthdayDraft = (): BirthdayConfig => ({
+    date: bDate,
+    time: bTime,
+    name: bName,
+    timezone: bTz,
+  });
+
+  return (
+    <div className="time-dock-stack">
+      {showScrubber && (
+        <div className="timeline-scrubber-dock glass-panel hud-interactive">
+          <div className="scrubber-top-row">
+            <span className="scrubber-range-label">{leftLabel}</span>
+
+            {activeProbeId ? (
+              <div className="scrubber-milestones">
+                {milestones.map((m) => (
+                  <button
+                    key={m.shortLabel}
+                    type="button"
+                    className={`scrubber-chip ${
+                      Math.abs(sliderValue / 1000 - m.u) < 0.03 ? 'is-active' : ''
+                    }`}
+                    onClick={() =>
+                      missionReplayState ? onScrubReplayProgress(m.u) : onScrubJd(m.jd)
+                    }
+                    title={m.label}
+                  >
+                    {m.shortLabel}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="scrubber-milestones">
+                {(
+                  [
+                    ['30d', '±30d'],
+                    ['1yr', '±6mo'],
+                    ['all', '1975–2030'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`scrubber-chip ${scrubSpan === key ? 'is-active' : ''}`}
+                    onClick={() => setScrubSpan(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <span className="scrubber-range-label">{rightLabel}</span>
+          </div>
+
+          <input
+            type="range"
+            min={0}
+            max={1000}
+            value={sliderValue}
+            onChange={(e) => handleSliderChange(Number(e.target.value))}
+            className="scrubber-slider"
+            aria-label="Mission and Epoch Timeline Scrubber"
+          />
+        </div>
+      )}
+
+      <div className="time-dock glass-panel hud-interactive">
+        <button
+          type="button"
+          className="time-icon-btn"
+          onClick={onTogglePause}
+          title={paused ? 'Resume (Space)' : 'Pause (Space)'}
+        >
+          {paused ? <Play size={13} /> : <Pause size={13} />}
+        </button>
+
+        <button
+          type="button"
+          className={`time-icon-btn ${isReversed ? 'is-reversed' : ''}`}
+          onClick={onToggleReverse}
+          title={isReversed ? 'Playing backward in time (click for forward)' : 'Play backward in time'}
+          aria-label="Toggle reverse time direction"
+        >
+          <Rewind size={12} />
+        </button>
+
+        <div className="time-readout">
+          {isReversed && <span className="time-rev-tag">REV</span>}
+          {formatUtcDate(jd)}
+        </div>
+
+        <div className="time-speed-group">
+          {SPEED_PRESETS.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              className={`time-chip ${!missionReplayState && absSpeed === preset.value ? 'is-active' : ''}`}
+              onClick={() => onSetSpeedMagnitude(preset.value)}
+            >
+              {isReversed ? `-${preset.label}` : preset.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className={`time-chip ${timelineOpen ? 'is-active' : ''}`}
+          onClick={onToggleTimeline}
+          title="Show timeline scrubber bar"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+        >
+          <History size={11} />
+          <span>Scrub</span>
+        </button>
+
+        <button
+          type="button"
+          className="time-chip"
+          onClick={onJumpToNow}
+          title="Jump to live UTC time"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+        >
+          <RotateCcw size={11} />
+          <span>Now</span>
+        </button>
+
+        <div className="popover-anchor">
+          <button
+            type="button"
+            className={`time-chip ${eventsOpen ? 'is-active' : ''}`}
+            onClick={() => {
+              setBirthdayOpen(false);
+              setEventsOpen((o) => !o);
+            }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+          >
+            <Calendar size={12} />
+            <span>Events</span>
+          </button>
+
+          {eventsOpen && (
+            <div className="popover-menu popover-menu-bottom glass-panel">
+              <div className="popover-heading">Mission Journeys (Launch → Today)</div>
+              {SPACECRAFT_BODIES.map((probe) => (
+                <button
+                  key={`replay-${probe.id}`}
+                  type="button"
+                  className="event-item"
+                  onClick={() => {
+                    onStartMissionReplay(probe.id);
+                    setEventsOpen(false);
+                  }}
+                >
+                  <span className="event-item-title">
+                    ▶ Replay {probe.name} ({probe.launchIso?.slice(0, 4)} → Today · ~
+                    {getMissionReplayDurationSec(probe.id)}s)
+                  </span>
+                  <span className="event-item-sub">
+                    Earth departure camera zooming out across {probe.subtitle.toLowerCase()}
+                  </span>
+                </button>
+              ))}
+
+              <div className="popover-heading" style={{ marginTop: 4 }}>
+                Gravity Assists &amp; Celestial Events
+              </div>
+              {ASTRONOMICAL_EVENTS.map((ev) => (
+                <button
+                  key={ev.id}
+                  type="button"
+                  className="event-item"
+                  onClick={() => {
+                    onSelectEvent(ev);
+                    setEventsOpen(false);
+                  }}
+                >
+                  <span className="event-item-title">{ev.title}</span>
+                  <span className="event-item-sub">{ev.subtitle}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                className="event-item"
+                onClick={() => {
+                  onSelectEvent({
+                    id: 'now',
+                    title: 'Live Present Moment',
+                    subtitle: 'Current UTC sky alignment',
+                    isoUtc: new Date(
+                      (dateToJulianDate(new Date()) - 2440587.5) * 86400 * 1000,
+                    ).toISOString(),
+                    preset: 'earth',
+                    recommendedSpeed: 1,
+                  });
+                  setEventsOpen(false);
+                }}
+              >
+                <span className="event-item-title">Live Present Time</span>
+                <span className="event-item-sub">Sync to real-time UTC</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="popover-anchor">
+          <button
+            type="button"
+            className={`time-chip ${birthdayOpen || birthdayConfig ? 'is-active' : ''}`}
+            onClick={() => {
+              setEventsOpen(false);
+              setBirthdayOpen((o) => !o);
+            }}
+            title="Set birthday moment for Earth Mission Control alert"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+          >
+            <Cake size={12} />
+            <span>Birthday</span>
+          </button>
+
+          {birthdayOpen && (
+            <div className="popover-menu popover-menu-bottom birthday-popover glass-panel">
+              <div className="popover-heading">Earth Arrival · Birthday Beacon</div>
+
+              <div className="birthday-form">
+                <label className="birthday-field">
+                  <span>Birth Date</span>
+                  <input
+                    type="date"
+                    value={bDate}
+                    onChange={(e) => setBDate(e.target.value)}
+                  />
+                </label>
+
+                <div className="birthday-row-2">
+                  <label className="birthday-field">
+                    <span>Hour (optional)</span>
+                    <input
+                      type="time"
+                      value={bTime}
+                      onChange={(e) => setBTime(e.target.value)}
+                    />
+                  </label>
+
+                  <label className="birthday-field">
+                    <span>Clock</span>
+                    <div className="birthday-tz-toggle">
+                      <button
+                        type="button"
+                        className={bTz === 'local' ? 'is-active' : ''}
+                        onClick={() => setBTz('local')}
+                      >
+                        Local
+                      </button>
+                      <button
+                        type="button"
+                        className={bTz === 'utc' ? 'is-active' : ''}
+                        onClick={() => setBTz('utc')}
+                      >
+                        UTC
+                      </button>
+                    </div>
+                  </label>
+                </div>
+
+                <label className="birthday-field">
+                  <span>Explorer Name (optional)</span>
+                  <input
+                    type="text"
+                    placeholder="e.g. Explorer"
+                    value={bName}
+                    maxLength={28}
+                    onChange={(e) => setBName(e.target.value)}
+                  />
+                </label>
+
+                <div className="birthday-form-actions">
+                  <button
+                    type="button"
+                    className="birthday-btn-primary"
+                    onClick={() => {
+                      onLaunchToBirthday(buildBirthdayDraft());
+                      setBirthdayOpen(false);
+                    }}
+                  >
+                    Launch to Birthday
+                  </button>
+                  <button
+                    type="button"
+                    className="birthday-btn-secondary"
+                    onClick={() => {
+                      onSaveBirthday(buildBirthdayDraft());
+                      setBirthdayOpen(false);
+                    }}
+                  >
+                    Arm
+                  </button>
+                  {birthdayConfig && (
+                    <button
+                      type="button"
+                      className="birthday-btn-clear"
+                      onClick={() => {
+                        onClearBirthday();
+                        setBirthdayOpen(false);
+                      }}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,910 @@
+import { AU_KM, DEG2RAD, SECONDS_PER_DAY, TWO_PI } from './constants';
+import { eclipticToThreeYUp, normalizeRad, rotateByObliquityX, solveKepler } from './kepler';
+import { dateToJulianDate, greenwichMeanSiderealTimeRad } from './time';
+import type { BodyId, Vec3 } from './types';
+
+interface EncounterWaypoint {
+  jd: number;
+  planetId: BodyId;
+  offsetKm?: Vec3;
+}
+
+interface SpacecraftTrajectoryConfig {
+  id: 'voyager-1' | 'voyager-2' | 'new-horizons';
+  launchJd: number;
+  encounters: EncounterWaypoint[];
+  refJd: number;
+  refDistAu: number;
+  refEclLonDeg: number;
+  refEclLatDeg: number;
+  escapeSpeedKmS: number;
+}
+
+// Reference epoch: 2026-12-06T00:00:00Z
+const REF_JD = dateToJulianDate(new Date('2026-12-06T00:00:00Z'));
+
+const SPACECRAFT_CONFIGS: Record<string, SpacecraftTrajectoryConfig> = {
+  'voyager-1': {
+    id: 'voyager-1',
+    launchJd: dateToJulianDate(new Date('1977-09-05T12:56:00Z')),
+    encounters: [
+      { jd: dateToJulianDate(new Date('1977-09-05T12:56:00Z')), planetId: 'earth' },
+      {
+        jd: dateToJulianDate(new Date('1979-03-05T12:05:00Z')),
+        planetId: 'jupiter',
+        offsetKm: { x: 250_000, y: 120_000, z: -180_000 },
+      },
+      {
+        jd: dateToJulianDate(new Date('1980-11-12T23:46:00Z')),
+        planetId: 'saturn',
+        offsetKm: { x: -120_000, y: 80_000, z: 140_000 },
+      },
+    ],
+    refJd: REF_JD,
+    refDistAu: 173.1,
+    refEclLonDeg: 260.8,
+    refEclLatDeg: 35.6,
+    escapeSpeedKmS: 16.92,
+  },
+  'voyager-2': {
+    id: 'voyager-2',
+    launchJd: dateToJulianDate(new Date('1977-08-20T14:29:00Z')),
+    encounters: [
+      { jd: dateToJulianDate(new Date('1977-08-20T14:29:00Z')), planetId: 'earth' },
+      {
+        jd: dateToJulianDate(new Date('1979-07-09T22:29:00Z')),
+        planetId: 'jupiter',
+        offsetKm: { x: 400_000, y: -150_000, z: 320_000 },
+      },
+      {
+        jd: dateToJulianDate(new Date('1981-08-25T03:24:00Z')),
+        planetId: 'saturn',
+        offsetKm: { x: 140_000, y: -60_000, z: -120_000 },
+      },
+      {
+        jd: dateToJulianDate(new Date('1986-01-24T17:59:00Z')),
+        planetId: 'uranus',
+        offsetKm: { x: 80_000, y: -40_000, z: 65_000 },
+      },
+      {
+        jd: dateToJulianDate(new Date('1989-08-25T03:56:00Z')),
+        planetId: 'neptune',
+        offsetKm: { x: 32_000, y: 24_000, z: -18_000 },
+      },
+    ],
+    refJd: REF_JD,
+    refDistAu: 145.0,
+    refEclLonDeg: 307.5,
+    refEclLatDeg: -33.5,
+    escapeSpeedKmS: 15.26,
+  },
+  'new-horizons': {
+    id: 'new-horizons',
+    launchJd: dateToJulianDate(new Date('2006-01-19T19:00:00Z')),
+    encounters: [
+      { jd: dateToJulianDate(new Date('2006-01-19T19:00:00Z')), planetId: 'earth' },
+      {
+        jd: dateToJulianDate(new Date('2007-02-28T05:43:00Z')),
+        planetId: 'jupiter',
+        offsetKm: { x: 1_200_000, y: 300_000, z: -1_600_000 },
+      },
+      {
+        jd: dateToJulianDate(new Date('2015-07-14T11:49:00Z')),
+        planetId: 'pluto',
+        offsetKm: { x: 9_000, y: 3_500, z: -8_000 },
+      },
+    ],
+    refJd: REF_JD,
+    refDistAu: 66.7,
+    refEclLonDeg: 290.5,
+    refEclLatDeg: -2.4,
+    escapeSpeedKmS: 13.55,
+  },
+};
+
+export function isSpacecraftId(id: BodyId): boolean {
+  return id in SPACECRAFT_CONFIGS || id === 'parker-solar-probe';
+}
+
+export function getSpacecraftLaunchJd(id: BodyId): number | null {
+  if (id === 'parker-solar-probe') {
+    return PARKER_LAUNCH_JD;
+  }
+  return SPACECRAFT_CONFIGS[id]?.launchJd ?? null;
+}
+
+export interface LaunchPadCoords {
+  latDeg: number;
+  lonDeg: number;
+  siteName: string;
+}
+
+export function getSpacecraftLaunchPadCoords(id: BodyId): LaunchPadCoords {
+  if (id === 'parker-solar-probe') {
+    return { latDeg: 28.532, lonDeg: -80.565, siteName: 'Cape Canaveral SLC-37B, Florida' };
+  }
+  if (id === 'new-horizons') {
+    return { latDeg: 28.583, lonDeg: -80.583, siteName: 'Cape Canaveral SLC-41, Florida' };
+  }
+  return { latDeg: 28.583, lonDeg: -80.583, siteName: 'Cape Canaveral LC-41, Florida' };
+}
+
+/**
+ * Computes unit surface normal in Three.js Y-up J2000 ecliptic coordinates for a geodetic
+ * (latDeg, lonDeg) site on Earth, matching Three.js SphereGeometry + GMST + obliquity tilt.
+ */
+export function getEarthSurfaceNormalThreeYUp(
+  latDeg: number,
+  lonDeg: number,
+  earthGmstRad: number,
+  axialTiltDeg = 23.43928,
+): Vec3 {
+  const lat = latDeg * DEG2RAD;
+  const lon = lonDeg * DEG2RAD;
+  const cosLat = Math.cos(lat);
+  // Three.js SphereGeometry: u=0.5 (lon=0°) maps to +X, u=0.75 (lon=+90° E) maps to -Z
+  const xLocal = cosLat * Math.cos(lon);
+  const yLocal = Math.sin(lat);
+  const zLocal = -cosLat * Math.sin(lon);
+
+  const cosG = Math.cos(earthGmstRad);
+  const sinG = Math.sin(earthGmstRad);
+  const xRot = xLocal * cosG + zLocal * sinG;
+  const zRot = -xLocal * sinG + zLocal * cosG;
+
+  return rotateByObliquityX({ x: xRot, y: yLocal, z: zRot }, axialTiltDeg);
+}
+
+function smoothstep01(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(1e-9, edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+export const EARTH_DEPARTURE_HOURS = 2.5;
+export const EARTH_HANDOFF_DIST_KM = 29_000;
+export const DEPLOY_LAUNCH_T = 0.74;
+
+export function getSpacecraftDeployJd(id: BodyId): number | null {
+  const launchJd = getSpacecraftLaunchJd(id);
+  if (launchJd === null) return null;
+  return launchJd + (DEPLOY_LAUNCH_T * EARTH_DEPARTURE_HOURS) / 24;
+}
+
+export function getSpacecraftDepartureDir(
+  id: BodyId,
+  getPlanetPos: (planetId: BodyId, tJd: number) => Vec3,
+): Vec3 {
+  const launchJd = getSpacecraftLaunchJd(id);
+  if (launchJd === null) return { x: 1, y: 0, z: 0 };
+  const refSampleJd = launchJd + 2.0;
+  const basePos =
+    id === 'parker-solar-probe'
+      ? getParkerBasePositionKm(refSampleJd, getPlanetPos)
+      : evalOuterSpacecraftBaseKm(id, refSampleJd, getPlanetPos);
+  return normVec(subVec(basePos, getPlanetPos('earth', refSampleJd)));
+}
+
+/**
+ * Evaluates a probe's Earth-centered orbital ascent offset (km) for launch progress tau in [0, 1]
+ * spanning the first 2.5 hours after launch: takes off strictly 90 deg perpendicular to
+ * Cape Canaveral at launchJd (tau = 0), hugs Earth's limb in ONE smooth monotonic turn until
+ * velocity aligns exactly onto `departDir`, then accelerates straight along `departDir` to 29,000 km.
+ */
+export function evalLaunchAscentVecKm(
+  id: BodyId,
+  tau: number,
+  launchJd: number,
+  getPlanetPos: (planetId: BodyId, tJd: number) => Vec3,
+): { offsetKm: Vec3; flightAxis: Vec3; padNormal: Vec3; departDir: Vec3 } {
+  const s = Math.max(0, Math.min(1, tau));
+  const pad = getSpacecraftLaunchPadCoords(id);
+  const padNormal = getEarthSurfaceNormalThreeYUp(
+    pad.latDeg,
+    pad.lonDeg,
+    greenwichMeanSiderealTimeRad(launchJd),
+  );
+  const departDir = getSpacecraftDepartureDir(id, getPlanetPos);
+
+  const dot = Math.max(
+    -0.9999,
+    Math.min(0.9999, padNormal.x * departDir.x + padNormal.y * departDir.y + padNormal.z * departDir.z),
+  );
+  const phi = Math.acos(dot);
+  const e1 = padNormal;
+  const e2Raw = subVec(departDir, scaleVec(e1, dot));
+  const e2 =
+    Math.hypot(e2Raw.x, e2Raw.y, e2Raw.z) > 1e-6
+      ? normVec(e2Raw)
+      : normVec({ x: e1.z, y: 0, z: -e1.x });
+
+  const turnEnd = 0.68;
+  const vTurnBase = (1_800 + phi * 4_400) / turnEnd;
+
+  const integrateTo = (sEnd: number, straightGain: number): { x: number; y: number } => {
+    let x = 6_390;
+    let y = 0;
+    if (sEnd <= 0) return { x, y };
+    const steps = 80;
+    const ds = sEnd / steps;
+    for (let i = 0; i < steps; i++) {
+      const u = (i + 0.5) * ds;
+      const psi = phi * smoothstep01(0, turnEnd, u);
+      const accelTurn = 0.35 + 1.3 * (u / turnEnd);
+      const vTurn = vTurnBase * Math.min(1.65, accelTurn);
+      const v = u <= turnEnd ? vTurn : vTurn + straightGain * smoothstep01(turnEnd, 1.0, u);
+      x += v * Math.cos(psi) * ds;
+      y += v * Math.sin(psi) * ds;
+    }
+    return { x, y };
+  };
+
+  // Solve straightGain analytically so |P(1.0)| === EARTH_HANDOFF_DIST_KM (29,000 km)
+  const pTurn = integrateTo(turnEnd, 0);
+  const baseStraightDist = vTurnBase * 1.65 * (1 - turnEnd);
+  const xBaseEnd = pTurn.x + baseStraightDist * Math.cos(phi);
+  const yBaseEnd = pTurn.y + baseStraightDist * Math.sin(phi);
+  const bProj = xBaseEnd * Math.cos(phi) + yBaseEnd * Math.sin(phi);
+  const cVal =
+    xBaseEnd * xBaseEnd + yBaseEnd * yBaseEnd - EARTH_HANDOFF_DIST_KM * EARTH_HANDOFF_DIST_KM;
+  const extraDist = Math.max(0, -bProj + Math.sqrt(Math.max(0, bProj * bProj - cVal)));
+  const straightGain = extraDist / (0.5 * (1 - turnEnd));
+
+  const pt = integrateTo(s, straightGain);
+  const psiNow = phi * smoothstep01(0, turnEnd, s);
+  const cosPsi = Math.cos(psiNow);
+  const sinPsi = Math.sin(psiNow);
+
+  return {
+    offsetKm: {
+      x: e1.x * pt.x + e2.x * pt.y,
+      y: e1.y * pt.x + e2.y * pt.y,
+      z: e1.z * pt.x + e2.z * pt.y,
+    },
+    flightAxis: {
+      x: e1.x * cosPsi + e2.x * sinPsi,
+      y: e1.y * cosPsi + e2.y * sinPsi,
+      z: e1.z * cosPsi + e2.z * sinPsi,
+    },
+    padNormal,
+    departDir,
+  };
+}
+
+function evalWithEarthDepartureEnvelope(
+  id: BodyId,
+  jd: number,
+  launchJd: number,
+  evalBase: (tJd: number) => Vec3,
+  getPlanetPos: (planetId: BodyId, tJd: number) => Vec3,
+): Vec3 {
+  const dtDays = jd - launchJd;
+  if (dtDays <= 0) {
+    return getPlanetPos('earth', jd);
+  }
+  if (dtDays >= 3.5) {
+    return evalBase(jd);
+  }
+
+  const earthNow = getPlanetPos('earth', jd);
+  const launchDays = EARTH_DEPARTURE_HOURS / 24;
+  if (dtDays <= launchDays) {
+    const { offsetKm } = evalLaunchAscentVecKm(
+      id,
+      dtDays / launchDays,
+      launchJd,
+      getPlanetPos,
+    );
+    return addVec(earthNow, offsetKm);
+  }
+
+  const departDir = getSpacecraftDepartureDir(id, getPlanetPos);
+  const handoffOffset = evalLaunchAscentVecKm(id, 1, launchJd, getPlanetPos).offsetKm;
+  const dayOneJd = launchJd + 1.0;
+  const relDayOne = subVec(evalBase(dayOneJd), getPlanetPos('earth', dayOneJd));
+  const vRelKmPerDay = Math.max(
+    400_000,
+    Math.min(2_200_000, Math.hypot(relDayOne.x, relDayOne.y, relDayOne.z)),
+  );
+  const travelDistKm = vRelKmPerDay * (dtDays - launchDays);
+  const nearEarthPos = addVec(
+    earthNow,
+    addVec(handoffOffset, scaleVec(departDir, travelDistKm)),
+  );
+
+  const basePos = evalBase(jd);
+  const w = smoothstep01(launchDays, 3.5, dtDays);
+  return {
+    x: nearEarthPos.x * (1 - w) + basePos.x * w,
+    y: nearEarthPos.y * (1 - w) + basePos.y * w,
+    z: nearEarthPos.z * (1 - w) + basePos.z * w,
+  };
+}
+
+function eclipticSphericalToThreeYUp(rKm: number, lonDeg: number, latDeg: number): Vec3 {
+  const lon = lonDeg * DEG2RAD;
+  const lat = latDeg * DEG2RAD;
+  const cosLat = Math.cos(lat);
+  const xEcl = rKm * cosLat * Math.cos(lon);
+  const yEcl = rKm * cosLat * Math.sin(lon);
+  const zEcl = rKm * Math.sin(lat);
+  return eclipticToThreeYUp(xEcl, yEcl, zEcl);
+}
+
+function addVec(a: Vec3, b: Vec3): Vec3 {
+  return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
+}
+
+function subVec(a: Vec3, b: Vec3): Vec3 {
+  return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
+}
+
+function scaleVec(v: Vec3, s: number): Vec3 {
+  return { x: v.x * s, y: v.y * s, z: v.z * s };
+}
+
+function normVec(v: Vec3): Vec3 {
+  const m = Math.hypot(v.x, v.y, v.z);
+  return m > 0 ? { x: v.x / m, y: v.y / m, z: v.z / m } : { x: 1, y: 0, z: 0 };
+}
+
+function evalHermite(p0: Vec3, m0: Vec3, p1: Vec3, m1: Vec3, t: number): Vec3 {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const h00 = 2 * t3 - 3 * t2 + 1;
+  const h10 = t3 - 2 * t2 + t;
+  const h01 = -2 * t3 + 3 * t2;
+  const h11 = t3 - t2;
+  return {
+    x: h00 * p0.x + h10 * m0.x + h01 * p1.x + h11 * m1.x,
+    y: h00 * p0.y + h10 * m0.y + h01 * p1.y + h11 * m1.y,
+    z: h00 * p0.z + h10 * m0.z + h01 * p1.z + h11 * m1.z,
+  };
+}
+
+/**
+ * Evaluates a spacecraft's double-precision heliocentric position in km
+ * anchored to real planetary flybys and NASA's 2026+ trajectories.
+ */
+export function getSpacecraftPositionKm(
+  id: BodyId,
+  jd: number,
+  getPlanetPos: (planetId: BodyId, tJd: number) => Vec3,
+): Vec3 {
+  if (id === 'parker-solar-probe') {
+    return evalWithEarthDepartureEnvelope(
+      id,
+      jd,
+      PARKER_LAUNCH_JD,
+      (tJd) => getParkerBasePositionKm(tJd, getPlanetPos),
+      getPlanetPos,
+    );
+  }
+  const cfg = SPACECRAFT_CONFIGS[id];
+  if (!cfg) return { x: 0, y: 0, z: 0 };
+  return evalWithEarthDepartureEnvelope(
+    id,
+    jd,
+    cfg.launchJd,
+    (tJd) => evalOuterSpacecraftBaseKm(id, tJd, getPlanetPos),
+    getPlanetPos,
+  );
+}
+
+function evalOuterSpacecraftBaseKm(
+  id: BodyId,
+  jd: number,
+  getPlanetPos: (planetId: BodyId, tJd: number) => Vec3,
+): Vec3 {
+  const cfg = SPACECRAFT_CONFIGS[id];
+  if (!cfg) return { x: 0, y: 0, z: 0 };
+
+  // Pre-launch: park at Earth
+  if (jd <= cfg.launchJd) {
+    return getPlanetPos('earth', jd);
+  }
+
+  const refPos = eclipticSphericalToThreeYUp(
+    cfg.refDistAu * AU_KM,
+    cfg.refEclLonDeg,
+    cfg.refEclLatDeg,
+  );
+  const escapeDir = normVec(refPos);
+  const escapeKmPerDay = cfg.escapeSpeedKmS * SECONDS_PER_DAY;
+
+  // Present / future asymptotic interstellar coast
+  if (jd >= cfg.refJd) {
+    const dtDays = jd - cfg.refJd;
+    return addVec(refPos, scaleVec(escapeDir, escapeKmPerDay * dtDays));
+  }
+
+  // Build base knots: encounters + refPos at refJd
+  const baseKnots: Array<{ jd: number; pos: Vec3; isEncounter?: boolean }> = cfg.encounters.map(
+    (enc, idx) => {
+      const p = getPlanetPos(enc.planetId, enc.jd);
+      return {
+        jd: enc.jd,
+        pos: enc.offsetKm ? addVec(p, enc.offsetKm) : p,
+        isEncounter: idx > 0,
+      };
+    },
+  );
+  baseKnots.push({ jd: cfg.refJd, pos: refPos });
+
+  // Insert post-encounter coast knots (~150d downstream along outgoing chord) so gravity-assist
+  // curvature completes crisply near the planet rather than stretching across decades
+  const knots: Array<{ jd: number; pos: Vec3 }> = [];
+  for (let i = 0; i < baseKnots.length; i++) {
+    const curr = baseKnots[i];
+    knots.push({ jd: curr.jd, pos: curr.pos });
+    if (curr.isEncounter && i < baseKnots.length - 1) {
+      const next = baseKnots[i + 1];
+      const legDt = next.jd - curr.jd;
+      if (legDt > 360) {
+        const coastDt = Math.min(150, legDt * 0.32);
+        const frac = coastDt / legDt;
+        knots.push({
+          jd: curr.jd + coastDt,
+          pos: {
+            x: curr.pos.x + (next.pos.x - curr.pos.x) * frac,
+            y: curr.pos.y + (next.pos.y - curr.pos.y) * frac,
+            z: curr.pos.z + (next.pos.z - curr.pos.z) * frac,
+          },
+        });
+      }
+    }
+  }
+
+  // Find active segment
+  let segIdx = 0;
+  for (let i = 0; i < knots.length - 1; i++) {
+    if (jd >= knots[i].jd && jd <= knots[i + 1].jd) {
+      segIdx = i;
+      break;
+    }
+  }
+
+  const k0 = knots[segIdx];
+  const k1 = knots[segIdx + 1];
+  const dt = Math.max(1e-6, k1.jd - k0.jd);
+  const t = (jd - k0.jd) / dt;
+
+  // Compute smooth Catmull-Rom tangents scaled by segment duration,
+  // with exact asymptotic escape tangent at final knot (refJd)
+  const tangentAt = (idx: number): Vec3 => {
+    if (idx === knots.length - 1) {
+      return scaleVec(escapeDir, escapeKmPerDay);
+    }
+    if (idx === 0) {
+      const e0 = getPlanetPos('earth', cfg.launchJd);
+      const e1 = getPlanetPos('earth', cfg.launchJd + 0.25);
+      const vEarth = scaleVec(subVec(e1, e0), 4); // km/day
+      const vEarthDir = normVec(vEarth);
+      const outRad = normVec(e0);
+      const vInfKmS =
+        id === 'new-horizons' ? 16.2 : id === 'voyager-1' ? 11.4 : 10.2;
+      const vInfDir = normVec({
+        x: vEarthDir.x * 0.94 + outRad.x * 0.34,
+        y: vEarthDir.y * 0.94 + outRad.y * 0.34,
+        z: vEarthDir.z * 0.94 + outRad.z * 0.34,
+      });
+      return addVec(vEarth, scaleVec(vInfDir, vInfKmS * SECONDS_PER_DAY));
+    }
+    const prev = knots[idx - 1];
+    const curr = knots[idx];
+    const next = knots[idx + 1];
+    // Weighted average of incoming/outgoing velocities for smooth gravity-assist arc
+    const vIn = scaleVec(subVec(curr.pos, prev.pos), 1 / Math.max(1, curr.jd - prev.jd));
+    const vOut = scaleVec(subVec(next.pos, curr.pos), 1 / Math.max(1, next.jd - curr.jd));
+    return scaleVec(addVec(vIn, vOut), 0.5);
+  };
+
+  const m0 = scaleVec(tangentAt(segIdx), dt);
+  const m1 = scaleVec(tangentAt(segIdx + 1), dt);
+  return evalHermite(k0.pos, m0, k1.pos, m1, t);
+}
+
+/**
+ * Samples a spacecraft's full historical-to-current trajectory from Earth launch to `currentJd`.
+ */
+export function sampleSpacecraftTrajectoryKm(
+  id: BodyId,
+  currentJd: number,
+  getPlanetPos: (planetId: BodyId, tJd: number) => Vec3,
+  samplesPerSegment = 24,
+): Vec3[] {
+  if (id === 'parker-solar-probe') {
+    return sampleParkerTrajectoryKm(currentJd, getPlanetPos);
+  }
+  const cfg = SPACECRAFT_CONFIGS[id];
+  if (!cfg) return [];
+  const deployJd = getSpacecraftDeployJd(id)!;
+  if (currentJd < deployJd) {
+    return [];
+  }
+
+  const checkpointsSet = new Set<number>([deployJd]);
+  const launchHandoffJd = cfg.launchJd + EARTH_DEPARTURE_HOURS / 24;
+  for (const frac of [0.25, 0.5, 0.75, 1.0]) {
+    const t = cfg.launchJd + (launchHandoffJd - cfg.launchJd) * frac;
+    if (t > deployJd && t < currentJd) checkpointsSet.add(t);
+  }
+  if (cfg.launchJd + 1.0 > deployJd && cfg.launchJd + 1.0 < currentJd) {
+    checkpointsSet.add(cfg.launchJd + 1.0);
+  }
+  if (cfg.launchJd + 4.0 > deployJd && cfg.launchJd + 4.0 < currentJd) {
+    checkpointsSet.add(cfg.launchJd + 4.0);
+  }
+  for (let i = 1; i < cfg.encounters.length; i++) {
+    const eJd = cfg.encounters[i].jd;
+    for (const offset of [-140, -60, 0, 60, 150]) {
+      const t = eJd + offset;
+      if (t > deployJd && t < currentJd) {
+        checkpointsSet.add(t);
+      }
+    }
+  }
+  if (cfg.refJd > deployJd && cfg.refJd < currentJd) {
+    checkpointsSet.add(cfg.refJd);
+  }
+  checkpointsSet.add(currentJd);
+
+  const checkpoints = Array.from(checkpointsSet).sort((a, b) => a - b);
+
+  const pts: Vec3[] = [];
+  for (let i = 0; i < checkpoints.length - 1; i++) {
+    const t0 = checkpoints[i];
+    const t1 = checkpoints[i + 1];
+    const span = t1 - t0;
+    const isNearLaunch = t1 <= launchHandoffJd + 1e-6;
+    const n = isNearLaunch
+      ? 10
+      : span < 220
+        ? Math.max(12, Math.floor(samplesPerSegment * 0.5))
+        : samplesPerSegment;
+    for (let k = 0; k < n; k++) {
+      const jd = t0 + (t1 - t0) * (k / n);
+      pts.push(getSpacecraftPositionKm(id, jd, getPlanetPos));
+    }
+  }
+  pts.push(getSpacecraftPositionKm(id, currentJd, getPlanetPos));
+  return pts;
+}
+
+// =============================================================================
+// Parker Solar Probe (2018-08-12 Launch -> 7 Venus Gravity Assists -> 6.8M km)
+// =============================================================================
+
+const PARKER_LAUNCH_JD = dateToJulianDate(new Date('2018-08-12T07:31:00Z'));
+const PARKER_P22_JD = dateToJulianDate(new Date('2024-12-24T11:53:00Z'));
+const PARKER_FINAL_A_KM = 0.388 * AU_KM; // ~58,043,974 km
+const PARKER_FINAL_E = 0.8832; // q ≈ 6,779,500 km (~6.08M km above solar surface), v_p ≈ 192 km/s
+const PARKER_FINAL_PERIOD_DAYS = 88.24;
+const PARKER_INC_RAD = 3.39 * DEG2RAD;
+const PARKER_OMEGA_NODE_RAD = 76.68 * DEG2RAD;
+
+interface ParkerVgaPhase {
+  startJd: number;
+  endJd: number;
+  aKm: number;
+  e: number;
+  revs: number;
+  startSign: 1 | -1;
+  endSign: 1 | -1;
+}
+
+const PARKER_VGA_JDS = [
+  dateToJulianDate(new Date('2018-10-03T08:44:00Z')), // VGA 1
+  dateToJulianDate(new Date('2019-12-26T18:14:00Z')), // VGA 2
+  dateToJulianDate(new Date('2020-07-11T03:22:00Z')), // VGA 3
+  dateToJulianDate(new Date('2021-02-20T20:05:00Z')), // VGA 4
+  dateToJulianDate(new Date('2021-10-16T08:01:00Z')), // VGA 5
+  dateToJulianDate(new Date('2023-08-21T12:12:00Z')), // VGA 6
+  dateToJulianDate(new Date('2024-11-06T12:13:00Z')), // VGA 7
+];
+
+const PARKER_PHASES: ParkerVgaPhase[] = [
+  { startJd: PARKER_VGA_JDS[0], endJd: PARKER_VGA_JDS[1], aKm: 0.553 * AU_KM, e: 0.700, revs: 3, startSign: -1, endSign: -1 },
+  { startJd: PARKER_VGA_JDS[1], endJd: PARKER_VGA_JDS[2], aKm: 0.504 * AU_KM, e: 0.742, revs: 1, startSign: -1, endSign: 1 },
+  { startJd: PARKER_VGA_JDS[2], endJd: PARKER_VGA_JDS[3], aKm: 0.457 * AU_KM, e: 0.792, revs: 2, startSign: 1, endSign: 1 },
+  { startJd: PARKER_VGA_JDS[3], endJd: PARKER_VGA_JDS[4], aKm: 0.429 * AU_KM, e: 0.827, revs: 3, startSign: 1, endSign: -1 },
+  { startJd: PARKER_VGA_JDS[4], endJd: PARKER_VGA_JDS[5], aKm: 0.412 * AU_KM, e: 0.850, revs: 7, startSign: -1, endSign: -1 },
+  { startJd: PARKER_VGA_JDS[5], endJd: PARKER_VGA_JDS[6], aKm: 0.400 * AU_KM, e: 0.868, revs: 4, startSign: -1, endSign: 1 },
+];
+
+function solveKeplerCrossingM(aKm: number, e: number, rKm: number, sign: 1 | -1): number {
+  const cosE = Math.max(-1, Math.min(1, (1 - rKm / aKm) / Math.max(1e-6, e)));
+  const E = sign * Math.acos(cosE);
+  return E - e * Math.sin(E);
+}
+
+function evalKeplerThreeYUp(
+  aKm: number,
+  e: number,
+  iRad: number,
+  omegaNodeRad: number,
+  varpiRad: number,
+  meanAnomalyRad: number,
+): { pos: Vec3; trueAnomalyRad: number } {
+  const E = solveKepler(meanAnomalyRad, e);
+  const sinE = Math.sin(E);
+  const cosE = Math.cos(E);
+  const sqrtOneMinusE2 = Math.sqrt(Math.max(0, 1 - e * e));
+  const xOrb = aKm * (cosE - e);
+  const yOrb = aKm * sqrtOneMinusE2 * sinE;
+  const trueAnomalyRad = Math.atan2(yOrb, xOrb);
+
+  const argPeri = varpiRad - omegaNodeRad;
+  const cosO = Math.cos(omegaNodeRad);
+  const sinO = Math.sin(omegaNodeRad);
+  const cosW = Math.cos(argPeri);
+  const sinW = Math.sin(argPeri);
+  const cosI = Math.cos(iRad);
+  const sinI = Math.sin(iRad);
+
+  const px = cosO * cosW - sinO * sinW * cosI;
+  const py = sinO * cosW + cosO * sinW * cosI;
+  const pz = sinW * sinI;
+  const qx = -cosO * sinW - sinO * cosW * cosI;
+  const qy = -sinO * sinW + cosO * cosW * cosI;
+  const qz = cosW * sinI;
+
+  const pos = eclipticToThreeYUp(px * xOrb + qx * yOrb, py * xOrb + qy * yOrb, pz * xOrb + qz * yOrb);
+  return { pos, trueAnomalyRad };
+}
+
+function eclipticLonFromThreeYUp(v: Vec3): number {
+  // Three.js +X = +x_ecl, -Z = +y_ecl
+  return Math.atan2(-v.z, v.x);
+}
+
+function lerpAngleShortest(a: number, b: number, t: number): number {
+  let diff = normalizeRad(b - a);
+  if (diff > Math.PI) diff -= TWO_PI;
+  return a + diff * t;
+}
+
+function cosineFadeOut(tNorm: number): number {
+  const clamped = Math.max(0, Math.min(1, tNorm));
+  const c = Math.cos((Math.PI * 0.5) * clamped);
+  return c * c;
+}
+
+function getParkerBasePositionKm(
+  jd: number,
+  getPlanetPos: (planetId: BodyId, tJd: number) => Vec3,
+): Vec3 {
+  if (jd <= PARKER_LAUNCH_JD) {
+    return getPlanetPos('earth', jd);
+  }
+
+  const vga1Jd = PARKER_VGA_JDS[0];
+  if (jd <= vga1Jd) {
+    // Launch transfer ellipse in Earth's ecliptic plane from Earth aphelion (2018-08-12)
+    // to inbound VGA 1 (2018-10-03), interpolating vertical y cleanly from Earth to Venus
+    const earthLaunch = getPlanetPos('earth', PARKER_LAUNCH_JD);
+    const venus1 = getPlanetPos('venus', vga1Jd);
+    const rEarthLaunch = Math.hypot(earthLaunch.x, earthLaunch.y, earthLaunch.z);
+    const rVenus1 = Math.hypot(venus1.x, venus1.y, venus1.z);
+    const aKm = 0.608 * AU_KM;
+    const e = Math.min(0.75, Math.max(0.5, rEarthLaunch / aKm - 1));
+    const mStart = -Math.PI;
+    const mEnd = solveKeplerCrossingM(aKm, e, rVenus1, -1);
+
+    const startRef = evalKeplerThreeYUp(aKm, e, 0, 0, 0, mStart);
+    const endRef = evalKeplerThreeYUp(aKm, e, 0, 0, 0, mEnd);
+    const varpiStart = eclipticLonFromThreeYUp(earthLaunch) - startRef.trueAnomalyRad;
+    const varpiEnd = eclipticLonFromThreeYUp(venus1) - endRef.trueAnomalyRad;
+    const u = (jd - PARKER_LAUNCH_JD) / (vga1Jd - PARKER_LAUNCH_JD);
+    const varpiCurr = lerpAngleShortest(varpiStart, varpiEnd, u);
+    const mCurr = mStart + (mEnd - mStart) * u;
+    const pos2d = evalKeplerThreeYUp(aKm, e, 0, 0, varpiCurr, mCurr).pos;
+    // Match exact launch radius in XZ plane and smooth transfer in ecliptic latitude y
+    const rXz = Math.hypot(pos2d.x, pos2d.z);
+    const y = earthLaunch.y + (venus1.y - earthLaunch.y) * smoothstep01(0, 1, u);
+    const targetR = rXz;
+    const scaleXz = rXz > 0 ? Math.sqrt(Math.max(0, targetR * targetR - y * y)) / rXz : 1;
+    return {
+      x: pos2d.x * scaleXz,
+      y,
+      z: pos2d.z * scaleXz,
+    };
+  }
+
+  const vga7Jd = PARKER_VGA_JDS[PARKER_VGA_JDS.length - 1];
+  if (jd >= vga7Jd) {
+    // Final operational orbit (2024-11-06 onward): 88.24-day period, ~6.78M km perihelion (P22 on Dec 24, 2024)
+    const meanAnomalyAtVga7 = ((vga7Jd - PARKER_P22_JD) / PARKER_FINAL_PERIOD_DAYS) * TWO_PI;
+    const vga7Kepler = evalKeplerThreeYUp(
+      PARKER_FINAL_A_KM,
+      PARKER_FINAL_E,
+      PARKER_INC_RAD,
+      PARKER_OMEGA_NODE_RAD,
+      0,
+      meanAnomalyAtVga7,
+    );
+    const venus7Pos = getPlanetPos('venus', vga7Jd);
+    const varpiFinal = eclipticLonFromThreeYUp(venus7Pos) - vga7Kepler.trueAnomalyRad;
+
+    const meanAnomaly = ((jd - PARKER_P22_JD) / PARKER_FINAL_PERIOD_DAYS) * TWO_PI;
+    const base = evalKeplerThreeYUp(
+      PARKER_FINAL_A_KM,
+      PARKER_FINAL_E,
+      PARKER_INC_RAD,
+      PARKER_OMEGA_NODE_RAD,
+      varpiFinal,
+      meanAnomaly,
+    ).pos;
+
+    // Blend smoothly from Venus 7 encounter over the first 10 days (finishes 38 days before P22)
+    const daysSinceVga7 = jd - vga7Jd;
+    if (daysSinceVga7 < 10) {
+      const startKepler = evalKeplerThreeYUp(
+        PARKER_FINAL_A_KM,
+        PARKER_FINAL_E,
+        PARKER_INC_RAD,
+        PARKER_OMEGA_NODE_RAD,
+        varpiFinal,
+        meanAnomalyAtVga7,
+      ).pos;
+      const errStart = subVec(venus7Pos, startKepler);
+      return addVec(base, scaleVec(errStart, cosineFadeOut(daysSinceVga7 / 10)));
+    }
+    return base;
+  }
+
+  // Multi-orbit Venus-to-Venus spiral phases (VGA1 -> VGA7)
+  let phase = PARKER_PHASES[0];
+  for (const p of PARKER_PHASES) {
+    if (jd >= p.startJd && jd <= p.endJd) {
+      phase = p;
+      break;
+    }
+  }
+
+  const dt = phase.endJd - phase.startJd;
+  const u = (jd - phase.startJd) / dt;
+  const venusStart = getPlanetPos('venus', phase.startJd);
+  const venusEnd = getPlanetPos('venus', phase.endJd);
+  const rStart = Math.hypot(venusStart.x, venusStart.y, venusStart.z);
+  const rEnd = Math.hypot(venusEnd.x, venusEnd.y, venusEnd.z);
+  const mStart = solveKeplerCrossingM(phase.aKm, phase.e, rStart, phase.startSign);
+  const mEnd =
+    phase.revs * TWO_PI + solveKeplerCrossingM(phase.aKm, phase.e, rEnd, phase.endSign);
+
+  const startRef = evalKeplerThreeYUp(
+    phase.aKm,
+    phase.e,
+    PARKER_INC_RAD,
+    PARKER_OMEGA_NODE_RAD,
+    0,
+    mStart,
+  );
+  const endRef = evalKeplerThreeYUp(
+    phase.aKm,
+    phase.e,
+    PARKER_INC_RAD,
+    PARKER_OMEGA_NODE_RAD,
+    0,
+    mEnd,
+  );
+
+  const varpiStart = eclipticLonFromThreeYUp(venusStart) - startRef.trueAnomalyRad;
+  const varpiEnd = eclipticLonFromThreeYUp(venusEnd) - endRef.trueAnomalyRad;
+  const varpiCurr = lerpAngleShortest(varpiStart, varpiEnd, u);
+  const mCurr = mStart + (mEnd - mStart) * u;
+
+  const base = evalKeplerThreeYUp(
+    phase.aKm,
+    phase.e,
+    PARKER_INC_RAD,
+    PARKER_OMEGA_NODE_RAD,
+    varpiCurr,
+    mCurr,
+  ).pos;
+
+  // Residual 3D ecliptic latitude stitching near Venus (< 0.002 AU)
+  const fadeDays = 6;
+  const daysFromStart = jd - phase.startJd;
+  const daysToEnd = phase.endJd - jd;
+  let offset: Vec3 = { x: 0, y: 0, z: 0 };
+
+  if (daysFromStart < fadeDays) {
+    const baseAtStart = evalKeplerThreeYUp(
+      phase.aKm,
+      phase.e,
+      PARKER_INC_RAD,
+      PARKER_OMEGA_NODE_RAD,
+      varpiStart,
+      mStart,
+    ).pos;
+    offset = addVec(
+      offset,
+      scaleVec(subVec(venusStart, baseAtStart), cosineFadeOut(daysFromStart / fadeDays)),
+    );
+  }
+  if (daysToEnd < fadeDays) {
+    const baseAtEnd = evalKeplerThreeYUp(
+      phase.aKm,
+      phase.e,
+      PARKER_INC_RAD,
+      PARKER_OMEGA_NODE_RAD,
+      varpiEnd,
+      mEnd,
+    ).pos;
+    offset = addVec(
+      offset,
+      scaleVec(subVec(venusEnd, baseAtEnd), cosineFadeOut(daysToEnd / fadeDays)),
+    );
+  }
+
+  return addVec(base, offset);
+}
+
+export function getParkerApproxPeriodDays(jd: number): number {
+  if (jd < PARKER_VGA_JDS[0]) return 120;
+  if (jd < PARKER_VGA_JDS[1]) return 150;
+  if (jd < PARKER_VGA_JDS[2]) return 132;
+  if (jd < PARKER_VGA_JDS[3]) return 114;
+  if (jd < PARKER_VGA_JDS[4]) return 103;
+  if (jd < PARKER_VGA_JDS[5]) return 96;
+  if (jd < PARKER_VGA_JDS[6]) return 92;
+  return PARKER_FINAL_PERIOD_DAYS;
+}
+
+function sampleParkerTrajectoryKm(
+  currentJd: number,
+  getPlanetPos: (planetId: BodyId, tJd: number) => Vec3,
+): Vec3[] {
+  const deployJd = getSpacecraftDeployJd('parker-solar-probe')!;
+  if (currentJd < deployJd) {
+    return [];
+  }
+
+  // Rolling 2-orbit window keeps the scene clean while showing recent perihelion passes smoothly
+  const startJd = Math.max(deployJd, currentJd - 2 * getParkerApproxPeriodDays(currentJd));
+  const windowDays = currentJd - startJd;
+  const initialSteps = windowDays <= 0.2 ? 48 : 120;
+  const times: number[] = [];
+  for (let i = 0; i <= initialSteps; i++) {
+    times.push(startJd + (windowDays * i) / initialSteps);
+  }
+
+  // Adaptive perihelion refinement (max ~650 points over 2 orbits)
+  let pts = times.map((t) =>
+    getSpacecraftPositionKm('parker-solar-probe', t, getPlanetPos),
+  );
+  for (let pass = 0; pass < 4 && times.length < 650; pass++) {
+    const nextTimes: number[] = [times[0]];
+    const nextPts: Vec3[] = [pts[0]];
+    for (let i = 1; i < times.length - 1; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const c = pts[i + 1];
+      const v1 = normVec(subVec(b, a));
+      const v2 = normVec(subVec(c, b));
+      const dot = v1.x * v2.x + v1.y * v2.y + v1.z * v2.z;
+      const dt1 = times[i] - times[i - 1];
+      const dt2 = times[i + 1] - times[i];
+
+      if (dot < 0.996 && nextTimes.length < 630 && dt1 > 0.08) {
+        const tm = 0.5 * (times[i - 1] + times[i]);
+        nextTimes.push(tm);
+        nextPts.push(getSpacecraftPositionKm('parker-solar-probe', tm, getPlanetPos));
+      }
+      nextTimes.push(times[i]);
+      nextPts.push(b);
+      if (dot < 0.996 && nextTimes.length < 630 && dt2 > 0.08 && i === times.length - 2) {
+        const tm2 = 0.5 * (times[i] + times[i + 1]);
+        nextTimes.push(tm2);
+        nextPts.push(getSpacecraftPositionKm('parker-solar-probe', tm2, getPlanetPos));
+      }
+    }
+    nextTimes.push(times[times.length - 1]);
+    nextPts.push(pts[pts.length - 1]);
+    if (nextTimes.length === times.length) break;
+    times.splice(0, times.length, ...nextTimes);
+    pts = nextPts;
+  }
+
+  return pts;
+}
