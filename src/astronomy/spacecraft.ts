@@ -305,7 +305,19 @@ function evalWithEarthDepartureEnvelope(
     400_000,
     Math.min(2_200_000, Math.hypot(relDayOne.x, relDayOne.y, relDayOne.z)),
   );
-  const travelDistKm = vRelKmPerDay * (dtDays - launchDays);
+  const dtAfterLaunch = dtDays - launchDays;
+  const rampDays = 0.75;
+  const f0 = 0.32;
+  const travelDistKm =
+    dtAfterLaunch <= rampDays
+      ? (() => {
+          const q = dtAfterLaunch / rampDays;
+          // Exact integral of f0 + (1 - f0) * (3*q^2 - 2*q^3) from 0 to q for C2 smooth velocity ramp
+          return (
+            vRelKmPerDay * rampDays * (f0 * q + (1 - f0) * (q * q * q - 0.5 * q * q * q * q))
+          );
+        })()
+      : vRelKmPerDay * (rampDays * (f0 + 0.5 * (1 - f0)) + (dtAfterLaunch - rampDays));
   const nearEarthPos = addVec(
     earthNow,
     addVec(handoffOffset, scaleVec(departDir, travelDistKm)),

@@ -93,7 +93,7 @@ export class CameraController {
   private targetDistanceKm = 27_000;
 
   private minDistanceKm = 25;
-  private maxDistanceKm = 640 * AU_KM;
+  private maxDistanceKm = 800 * AU_KM;
 
   private autopilotEnabled = false;
   public idleDriftEnabled = true;
@@ -102,6 +102,7 @@ export class CameraController {
   private replayTrackProbeId: BodyId | null = null;
   private replayProgress = 0;
   private replayCameraAuto = false;
+  private replayHoldFocusKm: Vec3 | null = null;
 
   private isDragging = false;
   private lastPointerX = 0;
@@ -326,6 +327,7 @@ export class CameraController {
     if (!options?.fromAutopilot) {
       this.autopilotEnabled = false;
     }
+    this.replayHoldFocusKm = null;
 
     this.activePreset = preset;
     const dist =
@@ -407,6 +409,7 @@ export class CameraController {
     this.replayTrackProbeId = probeId;
     this.replayProgress = 0;
     this.replayCameraAuto = true;
+    this.replayHoldFocusKm = null;
 
     const activeLaunch = getActiveLaunchWindow(probeId, 0);
     const padProbeId = activeLaunch ? activeLaunch.vehicleProbeId : probeId;
@@ -419,7 +422,7 @@ export class CameraController {
     const capeAz = Math.atan2(padNormal.x, padNormal.z);
     const capePolar = Math.acos(Math.max(-0.96, Math.min(0.96, padNormal.y)));
 
-    // Frame Cape Canaveral, Florida and its Atlantic coastline directly before launch
+    // Frame Cape Canaveral launch pad centered in the viewport before ignition
     this.flyToPreset(
       'earth',
       snapshot,
@@ -427,9 +430,9 @@ export class CameraController {
       getVisualRadiusKm,
       overviewBlend,
       {
-        distanceKm: 21_500,
-        polar: Math.max(0.76, Math.min(1.22, capePolar + 0.08)),
-        exactAzimuth: capeAz + 0.36,
+        distanceKm: 20_500,
+        polar: Math.max(0.76, Math.min(1.22, capePolar + 0.04)),
+        exactAzimuth: capeAz + 0.18,
       },
     );
   }
@@ -438,7 +441,16 @@ export class CameraController {
     this.replayProgress = Math.max(0, Math.min(1, u));
   }
 
-  public stopMissionReplayView(): void {
+  public stopMissionReplayView(preserveFraming = false): void {
+    if (preserveFraming) {
+      this.replayHoldFocusKm = { ...this.currentFocusKm };
+      this.targetDistanceKm = this.distanceKm;
+      this.targetAzimuth = this.azimuth;
+      this.targetPolar = this.polar;
+      this.idleDriftEnabled = false;
+    } else {
+      this.replayHoldFocusKm = null;
+    }
     this.replayTrackProbeId = null;
     this.replayCameraAuto = false;
     this.replayProgress = 0;
@@ -490,11 +502,10 @@ export class CameraController {
       return t * t * (3 - 2 * t);
     };
 
-    let desiredFocusKm = this.getTargetFocusKm(
-      this.activePreset,
-      snapshot,
-      getVisualBodyPosKm,
-    );
+    let desiredFocusKm =
+      !this.replayTrackProbeId && this.replayHoldFocusKm
+        ? { ...this.replayHoldFocusKm }
+        : this.getTargetFocusKm(this.activePreset, snapshot, getVisualBodyPosKm);
 
     if (this.replayTrackProbeId) {
       const u = this.replayProgress;
@@ -510,26 +521,31 @@ export class CameraController {
       const launchEndU = isParker ? 0.14 : 0.16;
       const moonEndU = isParker ? 0.24 : 0.30;
 
-      // Focus glides smoothly from Earth -> Earth+Probe+Moon -> Deep Space
+      // Track the ascending rocket directly in center frame, then glide to Earth+Probe+Moon
+      const launchRocketFocus: Vec3 = {
+        x: earthPos.x * 0.32 + probePos.x * 0.68,
+        y: earthPos.y * 0.32 + probePos.y * 0.68,
+        z: earthPos.z * 0.32 + probePos.z * 0.68,
+      };
       const earthMoonAnchor: Vec3 = {
         x: earthPos.x * 0.52 + probePos.x * 0.38 + moonPos.x * 0.10,
         y: earthPos.y * 0.52 + probePos.y * 0.38 + moonPos.y * 0.10,
         z: earthPos.z * 0.52 + probePos.z * 0.38 + moonPos.z * 0.10,
       };
-      const wLocal = smoothstep(0.05, moonEndU, u);
+      const wLocal = smoothstep(launchEndU * 0.85, moonEndU, u);
       const localFocus: Vec3 = {
-        x: earthPos.x * (1 - wLocal) + earthMoonAnchor.x * wLocal,
-        y: earthPos.y * (1 - wLocal) + earthMoonAnchor.y * wLocal,
-        z: earthPos.z * (1 - wLocal) + earthMoonAnchor.z * wLocal,
+        x: launchRocketFocus.x * (1 - wLocal) + earthMoonAnchor.x * wLocal,
+        y: launchRocketFocus.y * (1 - wLocal) + earthMoonAnchor.y * wLocal,
+        z: launchRocketFocus.z * (1 - wLocal) + earthMoonAnchor.z * wLocal,
       };
 
       const leaveEarth = smoothstep(moonEndU - 0.04, moonEndU + 0.14, u);
       const distLeave = Math.pow(leaveEarth, 0.52);
       const focusLeave = leaveEarth * leaveEarth;
-      // Steady cinematic focus near the outer probe with the Solar System kept in the background
+      // Keep outer probes inside central 1/3 of screen while holding the Solar System in view
       const probeBias = isParker
         ? 0.30 * (1 - smoothstep(0.32, 0.52, u))
-        : 0.62 * smoothstep(moonEndU - 0.02, moonEndU + 0.22, u);
+        : 0.82 * smoothstep(moonEndU - 0.02, moonEndU + 0.20, u);
 
       const deepFocus: Vec3 = {
         x: sunPos.x * (1 - probeBias) + probePos.x * probeBias,
@@ -580,10 +596,10 @@ export class CameraController {
           // Fixed, stable Sun-centred framing (no zoom pumping while orbiting)
           deepDistKm = 3.4 * AU_KM;
         } else {
-          deepDistKm = Math.max(320_000_000, focusToSunKm * 3.25, focusToProbeKm * 3.85);
+          deepDistKm = Math.max(320_000_000, focusToSunKm * 3.15, focusToProbeKm * 8.2);
         }
 
-        // Distance widens ahead of focus slide, plus unconditional probe visibility floor
+        // Distance widens ahead of focus slide, plus central-1/3 probe framing floor
         const blendedDistKm = Math.exp(
           Math.log(localDistKm) * (1 - distLeave) + Math.log(deepDistKm) * distLeave,
         );
@@ -591,9 +607,10 @@ export class CameraController {
           replayProbe === 'voyager-2'
             ? smoothstep(0.28, 0.33, u) * (1 - smoothstep(0.38, 0.44, u))
             : 0;
+        const probeMult = isParker ? 3.0 : 3.85 + 4.35 * focusLeave;
         this.targetDistanceKm = Math.max(
           blendedDistKm,
-          focusToProbeKm * (isParker ? 3.0 : 3.85),
+          focusToProbeKm * probeMult,
           focusToEarthKm * 3.1 * v1BgWeight,
         );
 
@@ -693,10 +710,10 @@ export class CameraController {
     } else {
       const damping = 1 - Math.exp(-8.5 * dt);
       if (this.replayTrackProbeId) {
-        // Silky cinematic replay damping so angle/zoom/focus shifts glide with zero snap
-        const focusDamp = 1 - Math.exp(-3.6 * dt);
-        const angleDamp = 1 - Math.exp(-2.8 * dt);
-        const distDamp = 1 - Math.exp(-3.0 * dt);
+        // Responsive tracking without focus/zoom lag during fast interstellar coast
+        const focusDamp = 1 - Math.exp(-7.5 * dt);
+        const angleDamp = 1 - Math.exp(-3.2 * dt);
+        const distDamp = 1 - Math.exp(-5.5 * dt);
         this.currentFocusKm = {
           x: this.currentFocusKm.x + (desiredFocusKm.x - this.currentFocusKm.x) * focusDamp,
           y: this.currentFocusKm.y + (desiredFocusKm.y - this.currentFocusKm.y) * focusDamp,

@@ -1,5 +1,5 @@
 import { EyeOff, Layers, Play, Sparkles, Square } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import {
   BODY_MAP,
   CELESTIAL_BODIES,
@@ -61,6 +61,14 @@ function getSubtitle(preset: PresetId): string {
   return def ? `${def.name} · ${def.subtitle}` : 'Solar System Observatory';
 }
 
+function getPresetAccentColor(preset: PresetId): string {
+  if (preset === 'interstellar') return '#34d399';
+  if (preset === 'solar-system') return '#e2c09d';
+  if (preset === 'inner-system') return '#38bdf8';
+  if (preset === 'earth-moon') return '#cbd5e1';
+  return BODY_MAP[preset]?.color ?? '#38bdf8';
+}
+
 export function HudOverlay({
   activePreset,
   scaleMode,
@@ -113,7 +121,13 @@ export function HudOverlay({
             </div>
             <span className="brand-title">Orbity</span>
           </div>
-          <div className="brand-subtitle">{getSubtitle(activePreset)}</div>
+          <div
+            className="brand-subtitle"
+            style={{ '--brand-accent': getPresetAccentColor(activePreset) } as CSSProperties}
+          >
+            <span className="brand-subtitle-dot" />
+            <span className="brand-subtitle-text">{getSubtitle(activePreset)}</span>
+          </div>
         </div>
 
         {/* Top Right Controls */}

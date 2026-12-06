@@ -1233,7 +1233,7 @@ export class SpaceScene {
             this.missionReplay = null;
             this.launchRocketRig.group.visible = false;
             this.launchRocketRig.trailLine.visible = false;
-            this.cameraController.stopMissionReplayView();
+            this.cameraController.stopMissionReplayView(true);
             this.timeSpeed = 1;
             this.callbacks.onFlybyPhoto?.(null);
             this.callbacks.onMissionReplayState?.(null);
