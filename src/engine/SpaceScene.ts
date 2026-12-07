@@ -1690,6 +1690,7 @@ export class SpaceScene {
       this.cameraController.activePreset,
       activeParentId,
       (pId) => this.getMoonOrbitMultiplier(pId),
+      this.missionReplay?.probeId ?? null,
     );
 
     // 6. Render

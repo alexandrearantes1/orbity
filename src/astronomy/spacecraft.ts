@@ -940,17 +940,17 @@ function sampleParkerTrajectoryKm(
   // Rolling 2-orbit window keeps the scene clean while showing recent perihelion passes smoothly
   const startJd = Math.max(deployJd, currentJd - 2 * getParkerApproxPeriodDays(currentJd));
   const windowDays = currentJd - startJd;
-  const initialSteps = windowDays <= 0.2 ? 48 : 120;
+  const initialSteps = windowDays <= 0.2 ? 64 : 220;
   const times: number[] = [];
   for (let i = 0; i <= initialSteps; i++) {
     times.push(startJd + (windowDays * i) / initialSteps);
   }
 
-  // Adaptive perihelion refinement (max ~650 points over 2 orbits)
+  // Adaptive perihelion refinement (max ~920 points over 2 orbits)
   let pts = times.map((t) =>
     getSpacecraftPositionKm('parker-solar-probe', t, getPlanetPos),
   );
-  for (let pass = 0; pass < 4 && times.length < 650; pass++) {
+  for (let pass = 0; pass < 4 && times.length < 920; pass++) {
     const nextTimes: number[] = [times[0]];
     const nextPts: Vec3[] = [pts[0]];
     for (let i = 1; i < times.length - 1; i++) {
@@ -963,14 +963,14 @@ function sampleParkerTrajectoryKm(
       const dt1 = times[i] - times[i - 1];
       const dt2 = times[i + 1] - times[i];
 
-      if (dot < 0.996 && nextTimes.length < 630 && dt1 > 0.08) {
+      if (dot < 0.9994 && nextTimes.length < 900 && dt1 > 0.03) {
         const tm = 0.5 * (times[i - 1] + times[i]);
         nextTimes.push(tm);
         nextPts.push(getSpacecraftPositionKm('parker-solar-probe', tm, getPlanetPos));
       }
       nextTimes.push(times[i]);
       nextPts.push(b);
-      if (dot < 0.996 && nextTimes.length < 630 && dt2 > 0.08 && i === times.length - 2) {
+      if (dot < 0.9994 && nextTimes.length < 900 && dt2 > 0.03 && i === times.length - 2) {
         const tm2 = 0.5 * (times[i] + times[i + 1]);
         nextTimes.push(tm2);
         nextPts.push(getSpacecraftPositionKm('parker-solar-probe', tm2, getPlanetPos));
@@ -1222,11 +1222,11 @@ function sampleCassiniTrajectoryKm(
     const saturnSteps = 460;
     for (let i = 1; i <= saturnSteps; i++) {
       const t = CASSINI_SOI_JD + ((saturnTourEnd - CASSINI_SOI_JD) * i) / saturnSteps;
-      if (t <= currentJd) checkpointsSet.add(t);
+      checkpointsSet.add(t);
     }
   }
 
-  checkpointsSet.add(currentJd);
+  checkpointsSet.add(Math.min(currentJd, CASSINI_END_JD));
   const sortedJds = Array.from(checkpointsSet).sort((a, b) => a - b);
   return sortedJds.map((t) => getSpacecraftPositionKm('cassini-huygens', t, getPlanetPos));
 }
@@ -1363,7 +1363,7 @@ function sampleMariner10TrajectoryKm(
     if (wp > startJd && wp < currentJd) checkpointsSet.add(wp);
   }
 
-  const totalSteps = 260;
+  const totalSteps = 480;
   for (let i = 1; i < totalSteps; i++) {
     const t = startJd + ((currentJd - startJd) * i) / totalSteps;
     checkpointsSet.add(t);
@@ -1484,11 +1484,11 @@ function sampleViking1TrajectoryKm(
     const marsSteps = 440;
     for (let i = 1; i <= marsSteps; i++) {
       const t = VIKING1_MOI_JD + ((marsTourEnd - VIKING1_MOI_JD) * i) / marsSteps;
-      if (t <= currentJd) checkpointsSet.add(t);
+      checkpointsSet.add(t);
     }
   }
 
-  checkpointsSet.add(currentJd);
+  checkpointsSet.add(Math.min(currentJd, VIKING1_END_JD));
   const sortedJds = Array.from(checkpointsSet).sort((a, b) => a - b);
   return sortedJds.map((t) => getSpacecraftPositionKm('viking-1', t, getPlanetPos));
 }

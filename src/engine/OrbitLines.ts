@@ -2,7 +2,13 @@ import * as THREE from 'three';
 import { CELESTIAL_BODIES } from '../astronomy/catalog';
 import { KM_TO_UNIT } from '../astronomy/constants';
 import { getBodyPositionKm, getLocalOffsetKm } from '../astronomy/ephemeris';
-import { getSpacecraftDeployJd, sampleSpacecraftTrajectoryKm } from '../astronomy/spacecraft';
+import {
+  CASSINI_END_JD,
+  getSpacecraftDeployJd,
+  MARINER10_END_JD,
+  sampleSpacecraftTrajectoryKm,
+  VIKING1_END_JD,
+} from '../astronomy/spacecraft';
 import type {
   BodyId,
   CelestialBodyDef,
@@ -12,8 +18,8 @@ import type {
 } from '../astronomy/types';
 
 const NEAR_SPAN_FRAC = 0.03;
-const TAIL_SAMPLES = 32;
-const HEAD_SAMPLES = 32;
+const TAIL_SAMPLES = 48;
+const HEAD_SAMPLES = 48;
 
 function tailCurveU(k: number): number {
   const s = k / TAIL_SAMPLES; // k=0 -> u=0 (exact body), k=TAIL_SAMPLES-1 -> < 1
@@ -50,16 +56,10 @@ export class OrbitLinesManager {
 
       const isSpacecraft = def.kind === 'spacecraft';
       const isPlanet = def.parentId === 'sun' && !isSpacecraft;
-      const railCount = isSpacecraft ? 180 : isPlanet ? 256 : 120;
-      const maxVertices =
-        def.id === 'parker-solar-probe' ||
-        def.id === 'cassini-huygens' ||
-        def.id === 'mariner-10' ||
-        def.id === 'viking-1'
-          ? 720
-          : isSpacecraft
-            ? 560
-            : TAIL_SAMPLES + railCount + HEAD_SAMPLES + 4;
+      const railCount = isSpacecraft ? 180 : isPlanet ? 512 : 360;
+      const maxVertices = isSpacecraft
+        ? 1024
+        : TAIL_SAMPLES + railCount + HEAD_SAMPLES + 4;
 
       const geom = new THREE.BufferGeometry();
       geom.setAttribute(
@@ -137,6 +137,7 @@ export class OrbitLinesManager {
     activePreset: PresetId,
     activeParentId: BodyId | null,
     getMoonScaleMult: (parentId: BodyId) => number,
+    activeReplayProbeId: BodyId | null = null,
   ): void {
     if (!this.globalVisible) return;
 
@@ -145,7 +146,18 @@ export class OrbitLinesManager {
 
       if (def.kind === 'spacecraft') {
         const deployJd = getSpacecraftDeployJd(def.id);
-        if (deployJd !== null && jd < deployJd) {
+        const retiredEndJd =
+          def.id === 'cassini-huygens'
+            ? CASSINI_END_JD + 1.5
+            : def.id === 'mariner-10'
+              ? MARINER10_END_JD + 2.0
+              : def.id === 'viking-1'
+                ? VIKING1_END_JD + 2.0
+                : null;
+        if (
+          (deployJd !== null && jd < deployJd) ||
+          (retiredEndJd !== null && jd > retiredEndJd && activeReplayProbeId !== def.id)
+        ) {
           line.visible = false;
           track.drawCount = 0;
           line.geometry.setDrawRange(0, 0);
@@ -178,9 +190,14 @@ export class OrbitLinesManager {
         const colArr = colAttr.array as Float32Array;
 
         const livePos = snapshot.bodies[def.id].positionKm;
+        const canPinLive = retiredEndJd === null || jd <= retiredEndJd;
         const count = Math.min(pts.length, track.maxVertices);
         for (let i = 0; i < count; i++) {
-          const p = i === count - 1 ? livePos : pts[i];
+          const srcIdx =
+            pts.length > track.maxVertices && count > 1
+              ? Math.min(pts.length - 1, Math.round((i / (count - 1)) * (pts.length - 1)))
+              : i;
+          const p = i === count - 1 && canPinLive ? livePos : pts[srcIdx];
           const i3 = i * 3;
           posArr[i3] = (p.x - originKm.x) * KM_TO_UNIT;
           posArr[i3 + 1] = (p.y - originKm.y) * KM_TO_UNIT;
@@ -217,7 +234,10 @@ export class OrbitLinesManager {
         line.visible = true;
       }
 
-      const period = def.orbitalPeriodDays;
+      const period =
+        def.elements && def.id !== 'moon'
+          ? (360 * 36525) / def.elements.meanLongitudeDotDeg
+          : def.orbitalPeriodDays;
       const nearSpan = period * NEAR_SPAN_FRAC;
       const gridStep = period / railCount;
 
@@ -274,17 +294,33 @@ export class OrbitLinesManager {
         writeIdx += 1;
       };
 
-      // 1. Live high-density forward tail (dim arc in front of body, pinned at k=0)
+      // 1. Live high-density forward tail (dim arc in front of body, pinned at k=0 and smoothly blended onto rail)
       const tailStartJd = jd - period;
       const tailEndJd = tailAnchorQ * gridStep;
       const tailSpan = Math.max(0, tailEndJd - tailStartJd);
+      const tailStartOffset = def.id !== 'moon' ? getLocalOffsetKm(def.id, tailStartJd) : null;
+      const closureDiff: Vec3 = tailStartOffset
+        ? {
+            x: liveLocalOffsetKm.x - tailStartOffset.x,
+            y: liveLocalOffsetKm.y - tailStartOffset.y,
+            z: liveLocalOffsetKm.z - tailStartOffset.z,
+          }
+        : { x: 0, y: 0, z: 0 };
       for (let k = 0; k < TAIL_SAMPLES; k++) {
-        const sampleJd = tailStartJd + tailSpan * tailCurveU(k);
-        // Pin vertex 0 directly to live position for non-precessing bodies so there is zero gap
-        const p =
-          k === 0 && def.id !== 'moon'
-            ? liveLocalOffsetKm
-            : getLocalOffsetKm(def.id, sampleJd);
+        const u = tailCurveU(k);
+        const sampleJd = tailStartJd + tailSpan * u;
+        let p: Vec3;
+        if (k === 0 && def.id !== 'moon') {
+          p = liveLocalOffsetKm;
+        } else {
+          const rawP = getLocalOffsetKm(def.id, sampleJd);
+          const blend = def.id !== 'moon' ? (1 - u) * (1 - u) : 0;
+          p = {
+            x: rawP.x + closureDiff.x * blend,
+            y: rawP.y + closureDiff.y * blend,
+            z: rawP.z + closureDiff.z * blend,
+          };
+        }
         writeVertex(p, sampleJd);
       }
 
