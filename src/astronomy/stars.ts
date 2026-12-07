@@ -63,7 +63,7 @@ export function bvToRgb(bv: number): [number, number, number] {
   // Subtle saturation boost so spectral differences (blue Rigel vs amber Betelgeuse)
   // remain perceptible against deep space without looking neon.
   const lum = 0.2126 * rr + 0.7152 * gg + 0.0722 * bb;
-  const sat = 1.18;
+  const sat = 1.36;
   rr = Math.max(0, Math.min(1, lum + (rr - lum) * sat));
   gg = Math.max(0, Math.min(1, lum + (gg - lum) * sat));
   bb = Math.max(0, Math.min(1, lum + (bb - lum) * sat));
