@@ -1,5 +1,8 @@
 import { AU_KM } from './constants';
+import { ASTEROID_BODIES, COMET_BODIES, SMALL_BODIES } from './smallBodies';
 import type { BodyId, CelestialBodyDef } from './types';
+
+export { ASTEROID_BODIES, COMET_BODIES, SMALL_BODIES };
 
 function moonElements(
   aKm: number,
@@ -918,6 +921,7 @@ export const CELESTIAL_BODIES: CelestialBodyDef[] = [
     description:
       'Delivered the first successful U.S. Mars lander onto Chryse Planitia while its orbiter mapped over 1,400 orbits of Valles Marineris, Olympus Mons, and the Martian moons.',
   },
+  ...SMALL_BODIES,
 ];
 
 export const BODY_MAP = Object.fromEntries(
@@ -925,7 +929,11 @@ export const BODY_MAP = Object.fromEntries(
 ) as Record<BodyId, CelestialBodyDef>;
 
 export const HELIOCENTRIC_BODIES: CelestialBodyDef[] = CELESTIAL_BODIES.filter(
-  (b) => b.parentId === 'sun' && b.kind !== 'spacecraft',
+  (b) =>
+    b.parentId === 'sun' &&
+    b.kind !== 'spacecraft' &&
+    b.kind !== 'comet' &&
+    b.kind !== 'asteroid',
 );
 
 export const SPACECRAFT_BODIES: CelestialBodyDef[] = CELESTIAL_BODIES.filter(

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CELESTIAL_BODIES } from '../astronomy/catalog';
 import { KM_TO_UNIT } from '../astronomy/constants';
 import { getBodyPositionKm, getLocalOffsetKm } from '../astronomy/ephemeris';
+import { sampleConicOrbitPointsKm } from '../astronomy/kepler';
 import {
   CASSINI_END_JD,
   getSpacecraftDeployJd,
@@ -52,14 +53,17 @@ export class OrbitLinesManager {
   constructor() {
     for (const def of CELESTIAL_BODIES) {
       if (!def.parentId) continue;
-      if (def.kind !== 'spacecraft' && def.orbitalPeriodDays <= 0) continue;
+      const isSmallBody = def.kind === 'comet' || def.kind === 'asteroid';
+      if (def.kind !== 'spacecraft' && !isSmallBody && def.orbitalPeriodDays <= 0) continue;
 
       const isSpacecraft = def.kind === 'spacecraft';
-      const isPlanet = def.parentId === 'sun' && !isSpacecraft;
+      const isPlanet = def.parentId === 'sun' && !isSpacecraft && !isSmallBody;
       const railCount = isSpacecraft ? 180 : isPlanet ? 512 : 360;
       const maxVertices = isSpacecraft
         ? 1024
-        : TAIL_SAMPLES + railCount + HEAD_SAMPLES + 4;
+        : isSmallBody
+          ? 380
+          : TAIL_SAMPLES + railCount + HEAD_SAMPLES + 4;
 
       const geom = new THREE.BufferGeometry();
       geom.setAttribute(
@@ -138,6 +142,7 @@ export class OrbitLinesManager {
     activeParentId: BodyId | null,
     getMoonScaleMult: (parentId: BodyId) => number,
     activeReplayProbeId: BodyId | null = null,
+    smallBodiesVisible = true,
   ): void {
     if (!this.globalVisible) return;
 
@@ -205,6 +210,49 @@ export class OrbitLinesManager {
 
           const tFrac = count > 1 ? i / (count - 1) : 1;
           const fade = 0.14 + 0.86 * Math.pow(tFrac, 1.8);
+          colArr[i3] = baseColor.r * fade;
+          colArr[i3 + 1] = baseColor.g * fade;
+          colArr[i3 + 2] = baseColor.b * fade;
+        }
+        track.drawCount = count;
+        line.geometry.setDrawRange(0, count);
+        posAttr.needsUpdate = true;
+        colAttr.needsUpdate = true;
+        continue;
+      }
+
+      if (def.kind === 'comet' || def.kind === 'asteroid') {
+        const isSelected = activePreset === def.id;
+        const shouldShow =
+          isSelected || (smallBodiesVisible && activeReplayProbeId === null);
+        if (!shouldShow || !def.elements) {
+          line.visible = false;
+          track.drawCount = 0;
+          line.geometry.setDrawRange(0, 0);
+          continue;
+        }
+        line.visible = true;
+        (line.material as THREE.LineBasicMaterial).opacity = isSelected ? 0.88 : 0.24;
+
+        const { points, isClosed } = sampleConicOrbitPointsKm(def.elements, jd, 360, 48);
+        const posAttr = line.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const colAttr = line.geometry.getAttribute('color') as THREE.BufferAttribute;
+        const posArr = posAttr.array as Float32Array;
+        const colArr = colAttr.array as Float32Array;
+        const livePos = snapshot.bodies[def.id].positionKm;
+        const count = Math.min(points.length, track.maxVertices);
+
+        for (let i = 0; i < count; i++) {
+          const p = isClosed && i === count - 1 ? livePos : points[i];
+          const i3 = i * 3;
+          posArr[i3] = (p.x - originKm.x) * KM_TO_UNIT;
+          posArr[i3 + 1] = (p.y - originKm.y) * KM_TO_UNIT;
+          posArr[i3 + 2] = (p.z - originKm.z) * KM_TO_UNIT;
+
+          const u = count > 1 ? i / (count - 1) : 1;
+          const fade = isClosed
+            ? 0.14 + 0.86 * Math.pow(u, 1.8)
+            : 0.08 + 0.92 * Math.sin(Math.PI * u);
           colArr[i3] = baseColor.r * fade;
           colArr[i3 + 1] = baseColor.g * fade;
           colArr[i3 + 2] = baseColor.b * fade;

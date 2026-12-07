@@ -22,7 +22,15 @@ import {
   getMissionReplayEndJd,
   jdToReplayProgress,
 } from '../astronomy/missionReplay';
-import { dateToJulianDate, formatUtcDate } from '../astronomy/time';
+import {
+  clampEphemerisJd,
+  dateToJulianDate,
+  formatShortEpoch,
+  formatUtcDate,
+  MAX_EPHEMERIS_JD,
+  MIN_EPHEMERIS_JD,
+  parseEpochInput,
+} from '../astronomy/time';
 import type { AstroEvent, BodyId, PresetId } from '../astronomy/types';
 import type { MissionReplayStateInfo } from '../engine/SpaceScene';
 
@@ -39,6 +47,7 @@ interface TimeControlsProps {
   onToggleReverse: () => void;
   onSetSpeedMagnitude: (speed: number) => void;
   onJumpToNow: () => void;
+  onJumpToEpoch: (jd: number) => void;
   onSelectEvent: (event: AstroEvent) => void;
   onStartMissionReplay: (probeId: BodyId) => void;
   onToggleTimeline: () => void;
@@ -51,25 +60,29 @@ interface TimeControlsProps {
 
 const SPEED_PRESETS = [
   { label: '1×', value: 1 },
-  { label: '1m/s', value: 60 },
   { label: '1h/s', value: 3600 },
   { label: '1d/s', value: 86400 },
   { label: '1w/s', value: 604800 },
   { label: '1mo/s', value: 2592000 },
-  { label: '3mo/s', value: 7776000 },
   { label: '1yr/s', value: 31557600 },
+  { label: '10yr/s', value: 315576000 },
+  { label: '100yr/s', value: 3155760000 },
 ];
 
-type ScrubSpan = '30d' | '1yr' | 'all';
+type ScrubSpan = '30d' | '1yr' | '50yr' | 'full';
 
-const MIN_ERA_JD = dateToJulianDate(new Date('1975-01-01T00:00:00Z'));
-const MAX_ERA_JD = dateToJulianDate(new Date('2030-12-31T23:59:59Z'));
-
-function formatShortMonthYear(jd: number): string {
-  const ms = (jd - 2440587.5) * 86400 * 1000;
-  const d = new Date(ms);
-  const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
-  return `${mon} ${d.getUTCFullYear()}`;
+function getScrubRange(span: ScrubSpan, anchorJd: number): [number, number] {
+  if (span === '30d') {
+    return [clampEphemerisJd(anchorJd - 30), clampEphemerisJd(anchorJd + 30)];
+  }
+  if (span === '1yr') {
+    return [clampEphemerisJd(anchorJd - 182.625), clampEphemerisJd(anchorJd + 182.625)];
+  }
+  if (span === '50yr') {
+    const half = 25 * 365.25;
+    return [clampEphemerisJd(anchorJd - half), clampEphemerisJd(anchorJd + half)];
+  }
+  return [MIN_EPHEMERIS_JD, MAX_EPHEMERIS_JD];
 }
 
 export function TimeControls({
@@ -85,6 +98,7 @@ export function TimeControls({
   onToggleReverse,
   onSetSpeedMagnitude,
   onJumpToNow,
+  onJumpToEpoch,
   onSelectEvent,
   onStartMissionReplay,
   onToggleTimeline,
@@ -96,7 +110,9 @@ export function TimeControls({
 }: TimeControlsProps) {
   const [eventsOpen, setEventsOpen] = useState(false);
   const [birthdayOpen, setBirthdayOpen] = useState(false);
-  const [scrubSpan, setScrubSpan] = useState<ScrubSpan>('30d');
+  const [scrubSpan, setScrubSpan] = useState<ScrubSpan>('full');
+  const [epochInput, setEpochInput] = useState('');
+  const [epochError, setEpochError] = useState(false);
 
   const [bDate, setBDate] = useState(birthdayConfig?.date ?? '1995-07-20');
   const [bTime, setBTime] = useState(birthdayConfig?.time ?? '');
@@ -122,7 +138,8 @@ export function TimeControls({
 
   const showScrubber = timelineOpen || Boolean(missionReplayState);
 
-  let sliderValue = 500;
+  const sliderSteps = activeProbeId ? 1000 : 10000;
+  let sliderValue = activeProbeId ? 500 : 5000;
   let leftLabel = '';
   let rightLabel = '';
   let milestones: ReturnType<typeof getMissionMilestones> = [];
@@ -145,38 +162,34 @@ export function TimeControls({
     };
     rightLabel = endDateLabels[activeProbeId] ?? 'Today';
   } else if (showScrubber) {
-    let minJd = MIN_ERA_JD;
-    let maxJd = MAX_ERA_JD;
-    if (scrubSpan === '30d') {
-      minJd = timelineAnchorJd - 30;
-      maxJd = timelineAnchorJd + 30;
-    } else if (scrubSpan === '1yr') {
-      minJd = timelineAnchorJd - 182.625;
-      maxJd = timelineAnchorJd + 182.625;
-    }
+    const [minJd, maxJd] = getScrubRange(scrubSpan, timelineAnchorJd);
     const clampedFrac = Math.max(0, Math.min(1, (jd - minJd) / Math.max(1e-6, maxJd - minJd)));
-    sliderValue = Math.round(clampedFrac * 1000);
-    leftLabel = formatShortMonthYear(minJd);
-    rightLabel = formatShortMonthYear(maxJd);
+    sliderValue = Math.round(clampedFrac * sliderSteps);
+    leftLabel = formatShortEpoch(minJd);
+    rightLabel = formatShortEpoch(maxJd);
   }
 
   const handleSliderChange = (rawVal: number) => {
-    const frac = Math.max(0, Math.min(1, rawVal / 1000));
+    const frac = Math.max(0, Math.min(1, rawVal / sliderSteps));
     if (activeProbeId) {
       onScrubReplayProgress(frac, activeProbeId);
       return;
     }
 
-    let minJd = MIN_ERA_JD;
-    let maxJd = MAX_ERA_JD;
-    if (scrubSpan === '30d') {
-      minJd = timelineAnchorJd - 30;
-      maxJd = timelineAnchorJd + 30;
-    } else if (scrubSpan === '1yr') {
-      minJd = timelineAnchorJd - 182.625;
-      maxJd = timelineAnchorJd + 182.625;
-    }
+    const [minJd, maxJd] = getScrubRange(scrubSpan, timelineAnchorJd);
     onScrubJd(minJd + (maxJd - minJd) * frac);
+  };
+
+  const handleEpochSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = parseEpochInput(epochInput);
+    if (parsed === null) {
+      setEpochError(true);
+      return;
+    }
+    setEpochError(false);
+    setEpochInput('');
+    onJumpToEpoch(parsed);
   };
 
   const buildBirthdayDraft = (): BirthdayConfig => ({
@@ -219,7 +232,8 @@ export function TimeControls({
                   [
                     ['30d', '±30d'],
                     ['1yr', '±6mo'],
-                    ['all', '1975–2030'],
+                    ['50yr', '±25yr'],
+                    ['full', '3000 BC–3000 AD'],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -231,6 +245,22 @@ export function TimeControls({
                     {label}
                   </button>
                 ))}
+                <form className="scrubber-year-form" onSubmit={handleEpochSubmit}>
+                  <input
+                    type="text"
+                    className={`scrubber-year-input ${epochError ? 'is-error' : ''}`}
+                    placeholder="Year / BC"
+                    aria-label="Jump to year or BCE epoch"
+                    value={epochInput}
+                    onChange={(e) => {
+                      setEpochInput(e.target.value);
+                      if (epochError) setEpochError(false);
+                    }}
+                  />
+                  <button type="submit" className="scrubber-chip">
+                    Go
+                  </button>
+                </form>
               </div>
             )}
 
@@ -240,7 +270,7 @@ export function TimeControls({
           <input
             type="range"
             min={0}
-            max={1000}
+            max={sliderSteps}
             value={sliderValue}
             onChange={(e) => handleSliderChange(Number(e.target.value))}
             className="scrubber-slider"

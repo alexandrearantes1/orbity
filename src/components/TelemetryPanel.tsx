@@ -12,6 +12,7 @@ interface TelemetryPanelProps {
   missionReplayState: MissionReplayStateInfo | null;
   onStartMissionReplay: (probeId: BodyId) => void;
   onStopMissionReplay: () => void;
+  onJumpToEpoch: (jd: number, bodyId?: BodyId) => void;
 }
 
 function formatLightTime(km: number): string {
@@ -39,6 +40,7 @@ export function TelemetryPanel({
   missionReplayState,
   onStartMissionReplay,
   onStopMissionReplay,
+  onJumpToEpoch,
 }: TelemetryPanelProps) {
   const [collapsed, setCollapsed] = useState(false);
 
@@ -56,6 +58,7 @@ export function TelemetryPanel({
   const body = snapshot.bodies[focusId];
   const isMoon = body.def.kind === 'moon' && body.def.parentId;
   const isSpacecraft = body.def.kind === 'spacecraft';
+  const isSmallBody = body.def.kind === 'comet' || body.def.kind === 'asteroid';
   const parentName = isMoon && body.def.parentId ? BODY_MAP[body.def.parentId]?.name : '';
 
   const showEarthMoonStats =
@@ -140,7 +143,9 @@ export function TelemetryPanel({
                 <span className="telemetry-stat-val">
                   {body.def.radiusKm >= 100
                     ? `${Math.round(body.def.radiusKm).toLocaleString('en-US')} km`
-                    : `${body.def.radiusKm.toFixed(1)} km`}
+                    : body.def.radiusKm >= 10
+                      ? `${body.def.radiusKm.toFixed(1)} km`
+                      : `${body.def.radiusKm.toFixed(2)} km`}
                 </span>
               </div>
               <div className="telemetry-stat">
@@ -199,9 +204,24 @@ export function TelemetryPanel({
                 </div>
               ) : (
                 <div className="telemetry-stat">
-                  <span className="telemetry-stat-label">Orbital Period</span>
+                  <span className="telemetry-stat-label">
+                    {isSmallBody ? 'Perihelion / e' : 'Orbital Period'}
+                  </span>
                   <span className="telemetry-stat-val">
-                    {formatOrbitalPeriod(body.def.orbitalPeriodDays)}
+                    {isSmallBody && body.def.elements
+                      ? `${((body.def.elements.qKm ?? body.def.elements.aKm * (1 - body.def.elements.e)) / AU_KM).toFixed(3)} AU · e=${body.def.elements.e.toFixed(body.def.elements.e >= 0.99 ? 4 : 3)}`
+                      : formatOrbitalPeriod(body.def.orbitalPeriodDays)}
+                  </span>
+                </div>
+              )}
+              {isSmallBody && body.def.orbitClassLabel && (
+                <div className="telemetry-stat" style={{ gridColumn: '1 / -1' }}>
+                  <span className="telemetry-stat-label">Orbit Class &amp; Period</span>
+                  <span className="telemetry-stat-val">
+                    {body.def.orbitClassLabel} ·{' '}
+                    {(body.def.elements?.e ?? 0) >= 1
+                      ? 'Unbound (Hyperbolic)'
+                      : formatOrbitalPeriod(body.def.orbitalPeriodDays)}
                   </span>
                 </div>
               )}
@@ -209,6 +229,27 @@ export function TelemetryPanel({
           )}
 
           <p className="telemetry-desc">{body.def.description}</p>
+
+          {isSmallBody && body.def.highlightEpochJd !== undefined && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <button
+                type="button"
+                className="replay-mission-btn"
+                onClick={() => onJumpToEpoch(body.def.highlightEpochJd!, body.def.id)}
+              >
+                <span>Jump to {body.def.highlightEpochLabel ?? 'Key Epoch'}</span>
+              </button>
+              {body.def.secondaryEpochJd !== undefined && (
+                <button
+                  type="button"
+                  className="replay-mission-btn"
+                  onClick={() => onJumpToEpoch(body.def.secondaryEpochJd!, body.def.id)}
+                >
+                  <span>Jump to {body.def.secondaryEpochLabel}</span>
+                </button>
+              )}
+            </div>
+          )}
 
           {isSpacecraft && (
             missionReplayState?.probeId === focusId ? (

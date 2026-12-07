@@ -423,7 +423,7 @@ body,
   position: absolute;
   left: 22px;
   top: 76px;
-  bottom: 84px;
+  bottom: 120px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -443,6 +443,37 @@ body,
   text-transform: uppercase;
   color: var(--text-muted);
   padding: 2px 4px;
+}
+
+.ladder-accordion-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 6px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.45);
+  color: var(--text-secondary);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.ladder-accordion-btn:hover {
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--text-primary);
+}
+
+.ladder-body-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 132px;
 }
 
 .ladder-planet-group {
@@ -758,7 +789,7 @@ body,
 .scale-bar-wrap {
   position: absolute;
   right: 22px;
-  bottom: 24px;
+  bottom: 120px;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -795,12 +826,39 @@ body,
 }
 
 .timeline-scrubber-dock {
-  width: min(680px, calc(100vw - 60px));
+  width: min(740px, calc(100vw - 60px));
   border-radius: 14px;
-  padding: 8px 14px 10px;
+  padding: 7px 14px 9px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
+}
+
+.scrubber-year-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 4px;
+}
+
+.scrubber-year-input {
+  width: 78px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.72);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  outline: none;
+}
+
+.scrubber-year-input:focus {
+  border-color: rgba(56, 189, 248, 0.65);
+}
+
+.scrubber-year-input.is-error {
+  border-color: rgba(251, 113, 133, 0.75);
 }
 
 .scrubber-top-row {

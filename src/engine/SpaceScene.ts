@@ -29,7 +29,7 @@ import {
   magnitudeToBrightnessAndSize,
   type CompactStarTuple,
 } from '../astronomy/stars';
-import { dateToJulianDate } from '../astronomy/time';
+import { dateToJulianDate, clampEphemerisJd } from '../astronomy/time';
 import type {
   BodyId,
   CelestialBodyDef,
@@ -47,6 +47,7 @@ import {
 } from './launchRocketModel';
 import { OrbitLinesManager } from './OrbitLines';
 import { createSolarGlowTexture } from './proceduralTextures';
+import { createSmallBodyRig, type SmallBodyRig } from './smallBodyModels';
 import {
   createCassiniHuygensModel,
   createMariner10Model,
@@ -150,6 +151,7 @@ export interface LayerVisibility {
   beacons: boolean;
   distances: boolean;
   axes: boolean;
+  smallBodies: boolean;
 }
 
 interface GenericBodyRig {
@@ -288,6 +290,7 @@ export class SpaceScene {
   private readonly moonMat: THREE.ShaderMaterial;
 
   private readonly genericRigs = new Map<BodyId, GenericBodyRig>();
+  private readonly smallBodyRigs = new Map<BodyId, SmallBodyRig>();
   private readonly spacecraftRigs = new Map<BodyId, SpacecraftRig>();
   private readonly launchRocketRig: LaunchRocketRig;
   private readonly sharedSphereGeom = new THREE.SphereGeometry(1, 72, 48);
@@ -312,6 +315,7 @@ export class SpaceScene {
     beacons: true,
     distances: false,
     axes: false,
+    smallBodies: true,
   };
 
   private rafId = 0;
@@ -479,6 +483,12 @@ export class SpaceScene {
                     : createVoyagerModel(def.spacecraftModel === 'voyager-2' ? 2 : 1);
         this.scene.add(bundle.group);
         this.spacecraftRigs.set(def.id, { def, bundle });
+        continue;
+      }
+      if (def.kind === 'comet' || def.kind === 'asteroid') {
+        const rig = createSmallBodyRig(def);
+        this.scene.add(rig.group);
+        this.smallBodyRigs.set(def.id, rig);
         continue;
       }
       this.buildGenericRig(def, flatNormalTex);
@@ -859,7 +869,7 @@ export class SpaceScene {
   }
 
   public scrubToJulianDate(jd: number, updateReplay = true): void {
-    this.simJd = jd;
+    this.simJd = clampEphemerisJd(jd);
     if (this.birthdayJd !== null && Math.abs(jd - this.birthdayJd) > 0.08) {
       this.birthdayTriggered = false;
     }
@@ -905,6 +915,9 @@ export class SpaceScene {
     this.earthAxisLine.visible = layers.axes;
     this.moonAxisLine.visible = layers.axes;
     for (const rig of this.genericRigs.values()) {
+      rig.axisLine.visible = layers.axes;
+    }
+    for (const rig of this.smallBodyRigs.values()) {
       rig.axisLine.visible = layers.axes;
     }
   }
@@ -1130,6 +1143,11 @@ export class SpaceScene {
     if (def.kind === 'spacecraft') {
       return def.radiusKm;
     }
+    if (def.kind === 'comet' || def.kind === 'asteroid') {
+      const inspectKm = Math.max(def.radiusKm, 28);
+      const overviewKm = Math.pow(Math.max(def.radiusKm, 8) / 1000, 0.3) * 380_000;
+      return inspectKm + (overviewKm - inspectKm) * b;
+    }
     if (def.kind === 'planet' || def.kind === 'dwarf-planet') {
       const overviewKm = Math.pow(def.radiusKm / 1000, 0.35) * 900_000;
       return def.radiusKm + (overviewKm - def.radiusKm) * b;
@@ -1195,7 +1213,9 @@ export class SpaceScene {
       return null;
     }
     const def = BODY_MAP[preset];
-    if (!def || def.kind === 'spacecraft') return null;
+    if (!def || def.kind === 'spacecraft' || def.kind === 'comet' || def.kind === 'asteroid') {
+      return null;
+    }
     if (def.parentId === 'sun') return def.id;
     return def.parentId;
   }
@@ -1400,7 +1420,7 @@ export class SpaceScene {
           }
         }
       } else {
-        this.simJd += (this.timeSpeed * dt) / SECONDS_PER_DAY;
+        this.simJd = clampEphemerisJd(this.simJd + (this.timeSpeed * dt) / SECONDS_PER_DAY);
       }
 
       if (this.birthdayJd !== null) {
@@ -1538,6 +1558,30 @@ export class SpaceScene {
         ringMaterial.uniforms.uPlanetCenterW.value.copy(tiltGroup.position);
         ringMaterial.uniforms.uPlanetRadius.value = rU;
       }
+    }
+
+    // 4a. 3D Comets & Asteroids with sun-oriented dynamic coma and dual tails
+    for (const rig of this.smallBodyRigs.values()) {
+      const { def, group } = rig;
+      const isSelected = this.cameraController.activePreset === def.id;
+      const visible =
+        isSelected || (this.layers.smallBodies && this.missionReplay === null);
+      group.visible = visible;
+      if (!visible) continue;
+
+      const rU = this.getVisualRadiusKm(def.id) * KM_TO_UNIT;
+      const bodyState = snap.bodies[def.id];
+      toScenePos(bodyState.positionKm, group.position);
+      rig.update({
+        rotationRad: bodyState.rotationRad,
+        elapsedSec: this.elapsedSec,
+        sunPosW,
+        velocityKmS: bodyState.velocityKmS,
+        distanceToSunKm: bodyState.distanceToSunKm,
+        visualRadiusU: rU,
+        isFocused: isSelected,
+        hideMacroTail: this.missionReplay !== null && !isSelected,
+      });
     }
 
     // 4b. Spacecraft rigs & Cape Canaveral 3D spherical-orbital rocket launch
@@ -1691,6 +1735,7 @@ export class SpaceScene {
       activeParentId,
       (pId) => this.getMoonOrbitMultiplier(pId),
       this.missionReplay?.probeId ?? null,
+      this.layers.smallBodies,
     );
 
     // 6. Render
@@ -1708,6 +1753,8 @@ export class SpaceScene {
       if (id === 'moon') return out.copy(this.moonTiltGroup.position);
       const scRig = this.spacecraftRigs.get(id);
       if (scRig) return out.copy(scRig.bundle.group.position);
+      const sbRig = this.smallBodyRigs.get(id);
+      if (sbRig) return out.copy(sbRig.group.position);
       const rig = this.genericRigs.get(id);
       return rig ? out.copy(rig.tiltGroup.position) : out.set(0, 0, 0);
     };
@@ -1782,6 +1829,10 @@ export class SpaceScene {
             return false;
           }
         }
+        if (d.kind === 'comet' || d.kind === 'asteroid') {
+          if (d.id === this.cameraController.activePreset) return true;
+          return this.layers.smallBodies && !this.missionReplay;
+        }
         return (
           d.id === 'sun' ||
           d.parentId === 'sun' ||
@@ -1797,6 +1848,7 @@ export class SpaceScene {
       const byId = new Map(projectedBodies.map((b) => [b.id, b]));
       const sunProj = byId.get('sun');
       const v1LaunchJd = getSpacecraftLaunchJd('voyager-1');
+      const acceptedSmallBeacons: ProjectedBody[] = [];
       for (const b of projectedBodies) {
         const def = BODY_MAP[b.id];
         if (!def?.parentId) continue;
@@ -1810,7 +1862,28 @@ export class SpaceScene {
           (def.id === this.cameraController.activePreset ||
             def.id === this.missionReplay?.probeId ||
             isV1DuringV2Replay);
-        if (isPrioritySpacecraft) {
+        if (isPrioritySpacecraft || def.id === this.cameraController.activePreset) {
+          continue;
+        }
+        if (def.kind === 'comet' || def.kind === 'asteroid') {
+          if (!b.visible) continue;
+          // Hide crowded unselected small-body labels near Sun or near other small bodies
+          if (sunProj && sunProj.visible && Math.hypot(b.x - sunProj.x, b.y - sunProj.y) < 58) {
+            b.visible = false;
+            continue;
+          }
+          let crowded = false;
+          for (const prev of acceptedSmallBeacons) {
+            if (Math.hypot(b.x - prev.x, b.y - prev.y) < 54) {
+              crowded = true;
+              break;
+            }
+          }
+          if (crowded) {
+            b.visible = false;
+            continue;
+          }
+          acceptedSmallBeacons.push(b);
           continue;
         }
         const parentProj = byId.get(def.parentId);
@@ -1965,6 +2038,9 @@ export class SpaceScene {
     }
     for (const rig of this.spacecraftRigs.values()) {
       rig.bundle.dispose();
+    }
+    for (const rig of this.smallBodyRigs.values()) {
+      rig.dispose();
     }
     this.launchRocketRig.dispose();
     this.starfield.geometry.dispose();

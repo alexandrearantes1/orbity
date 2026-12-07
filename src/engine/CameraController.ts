@@ -268,6 +268,8 @@ export class CameraController {
     const visR = getVisualRadiusKm(preset);
     if (def.id === 'sun') return visR * 4.1;
     if (def.kind === 'spacecraft') return visR * 3.1;
+    if (def.kind === 'comet') return visR * 6.8;
+    if (def.kind === 'asteroid') return def.id === 'didymos' ? visR * 7.2 : visR * 4.4;
     if (def.ring) {
       return visR * Math.max(4.4, def.ring.outerRadiusRatio * 2.55);
     }

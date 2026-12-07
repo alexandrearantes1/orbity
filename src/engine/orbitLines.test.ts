@@ -83,7 +83,7 @@ describe('OrbitLinesManager fixed-rail and live head/tail tracking', () => {
 
     // 1. Every planet & Pluto must form a smooth curve (max segment bend < 3 deg)
     for (const def of CELESTIAL_BODIES) {
-      if (def.parentId !== 'sun' || def.kind === 'spacecraft') continue;
+      if (def.kind !== 'planet' && def.kind !== 'dwarf-planet') continue;
       const dbg = manager.getTrackDebugData(def.id)!;
       expect(dbg.drawCount).toBeGreaterThan(500);
       let maxBendDeg = 0;
@@ -120,6 +120,36 @@ describe('OrbitLinesManager fixed-rail and live head/tail tracking', () => {
       const dbg = manager.getTrackDebugData(activeId)!;
       expect(dbg.drawCount).toBeGreaterThan(100);
       expect(dbg.drawCount).toBeLessThan(1024);
+    }
+
+    // 4. All 20 comets and asteroids render smooth finite conic/hyperbolic orbit curves
+    for (const def of CELESTIAL_BODIES) {
+      if (def.kind !== 'comet' && def.kind !== 'asteroid') continue;
+      const dbg = manager.getTrackDebugData(def.id)!;
+      expect(dbg.drawCount).toBeGreaterThanOrEqual(300);
+      let maxBendDeg = 0;
+      for (let i = 1; i < dbg.drawCount - 1; i++) {
+        const ax = dbg.positions[(i - 1) * 3];
+        const ay = dbg.positions[(i - 1) * 3 + 1];
+        const az = dbg.positions[(i - 1) * 3 + 2];
+        const bx = dbg.positions[i * 3];
+        const by = dbg.positions[i * 3 + 1];
+        const bz = dbg.positions[i * 3 + 2];
+        const cx = dbg.positions[(i + 1) * 3];
+        const cy = dbg.positions[(i + 1) * 3 + 1];
+        const cz = dbg.positions[(i + 1) * 3 + 2];
+        expect(Number.isFinite(bx) && Number.isFinite(by) && Number.isFinite(bz)).toBe(true);
+        const v1x = bx - ax, v1y = by - ay, v1z = bz - az;
+        const v2x = cx - bx, v2y = cy - by, v2z = cz - bz;
+        const m1 = Math.hypot(v1x, v1y, v1z);
+        const m2 = Math.hypot(v2x, v2y, v2z);
+        if (m1 > 1e-6 && m2 > 1e-6) {
+          const dot = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y + v1z * v2z) / (m1 * m2)));
+          const deg = (Math.acos(dot) * 180) / Math.PI;
+          if (deg > maxBendDeg) maxBendDeg = deg;
+        }
+      }
+      expect(maxBendDeg).toBeLessThan(8.0);
     }
 
     manager.dispose();

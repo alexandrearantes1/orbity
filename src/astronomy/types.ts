@@ -41,9 +41,47 @@ export type BodyId =
   | 'cassini-huygens'
   | 'mariner-10'
   | 'viking-1'
+  | 'halley'
+  | 'hale-bopp'
+  | '67p-churyumov'
+  | 'neowise'
+  | 'hyakutake'
+  | 'tempel-1'
+  | 'wild-2'
+  | 'borrelly'
+  | 'hartley-2'
+  | 'tsuchinshan-atlas'
+  | 'ceres'
+  | 'vesta'
+  | 'eros'
+  | 'itokawa'
+  | 'bennu'
+  | 'ryugu'
+  | 'apophis'
+  | 'didymos'
+  | 'psyche'
+  | 'oumuamua'
   | (string & {});
 
-export type BodyKind = 'star' | 'planet' | 'dwarf-planet' | 'moon' | 'spacecraft';
+export type BodyKind =
+  | 'star'
+  | 'planet'
+  | 'dwarf-planet'
+  | 'moon'
+  | 'spacecraft'
+  | 'comet'
+  | 'asteroid';
+
+export type SmallBodyShape =
+  | 'bilobed-duck'
+  | 'peanut'
+  | 'diamond-top'
+  | 'dwarf-ceres'
+  | 'dwarf-vesta'
+  | 'metallic-cratered'
+  | 'cigar-interstellar'
+  | 'craggy-comet'
+  | 'binary-didymos';
 
 export type ScaleMode = 'true' | 'overview';
 
@@ -85,6 +123,12 @@ export interface OrbitalElements {
   meanLongitudeDotDeg: number;
   /** Optional direct daily mean motion (deg/day) for short-period moons */
   meanMotionDegPerDay?: number;
+  /** Perihelion distance q in km (used with tpJd for exact conic small-body orbits, including e >= 1) */
+  qKm?: number;
+  /** Julian Date of perihelion passage Tp (TDB/UTC) */
+  tpJd?: number;
+  /** Argument of perihelion omega in degrees */
+  argPeriDeg?: number;
 }
 
 export interface PlanetaryRingDef {
@@ -157,6 +201,19 @@ export interface CelestialBodyDef {
   replayInitialDistanceKm?: number;
   /** Real half-span in meters for dynamic Scale Bar during spacecraft close-up */
   inspectionScaleMeters?: number;
+  /** Procedural 3D shape preset for comets & asteroids */
+  smallBodyShape?: SmallBodyShape;
+  /** Orbital classification label (e.g., Halley-type Comet, Hyperbolic Interstellar) */
+  orbitClassLabel?: string;
+  /** Signature perihelion / close-approach JD for quick epoch jump */
+  highlightEpochJd?: number;
+  highlightEpochLabel?: string;
+  secondaryEpochJd?: number;
+  secondaryEpochLabel?: string;
+  /** Visual comet coma & tail richness multiplier */
+  cometActivityScale?: number;
+  /** Compact sidebar badge text */
+  shortTag?: string;
   /** Keplerian elements (Earth's Moon uses perturbed lunar ephemeris) */
   elements?: OrbitalElements;
   /** Concise astronomical description */

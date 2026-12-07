@@ -8,7 +8,7 @@ import {
   type BirthdayTransmission,
 } from './astronomy/birthday';
 import { evaluateSystem } from './astronomy/ephemeris';
-import { dateToJulianDate } from './astronomy/time';
+import { clampEphemerisJd, dateToJulianDate } from './astronomy/time';
 import type { AstroEvent, BodyId, PresetId, ScaleMode, SystemSnapshot } from './astronomy/types';
 import { BeaconLayer, type BeaconLayerHandle } from './components/BeaconLayer';
 import {
@@ -65,7 +65,7 @@ export function App() {
     null,
   );
   const [activeFlybyPhoto, setActiveFlybyPhoto] = useState<ActiveFlybyPhoto | null>(null);
-  const [timelineOpen, setTimelineOpen] = useState(false);
+  const [timelineOpen, setTimelineOpen] = useState(true);
   const [timelineAnchorJd, setTimelineAnchorJd] = useState(() =>
     dateToJulianDate(new Date()),
   );
@@ -87,6 +87,7 @@ export function App() {
     beacons: true,
     distances: false,
     axes: false,
+    smallBodies: true,
   });
   const [loadProgress, setLoadProgress] = useState<LoadProgress>({
     loaded: 0,
@@ -229,7 +230,23 @@ export function App() {
 
   const handleScrubJd = useCallback((jd: number) => {
     setPaused(true);
-    sceneRef.current?.scrubToJulianDate(jd, true);
+    sceneRef.current?.scrubToJulianDate(clampEphemerisJd(jd), true);
+  }, []);
+
+  const handleJumpToEpoch = useCallback((rawJd: number, bodyId?: BodyId) => {
+    const jd = clampEphemerisJd(rawJd);
+    setMissionReplayState(null);
+    setBirthdayTransmission(null);
+    setTimelineAnchorJd(jd);
+    sceneRef.current?.stopMissionReplay();
+    sceneRef.current?.scrubToJulianDate(jd, false);
+    if (bodyId) {
+      setAutopilot(false);
+      setAutopilotCaption('');
+      setActivePreset(bodyId);
+      setLayers((prev) => (prev.orbits ? prev : { ...prev, orbits: true }));
+      sceneRef.current?.flyTo(bodyId);
+    }
   }, []);
 
   const handleScrubReplayProgress = useCallback((u: number, probeId?: BodyId) => {
@@ -408,6 +425,7 @@ export function App() {
             missionReplayState={missionReplayState}
             onStartMissionReplay={handleStartMissionReplay}
             onStopMissionReplay={handleStopMissionReplay}
+            onJumpToEpoch={handleJumpToEpoch}
           />
           <ScaleBar ref={scaleBarRef} />
           <TimeControls
@@ -423,6 +441,7 @@ export function App() {
             onToggleReverse={handleToggleReverse}
             onSetSpeedMagnitude={handleSetSpeedMagnitude}
             onJumpToNow={handleJumpToNow}
+            onJumpToEpoch={(targetJd) => handleJumpToEpoch(targetJd)}
             onSelectEvent={handleSelectEvent}
             onStartMissionReplay={handleStartMissionReplay}
             onToggleTimeline={() => setTimelineOpen((v) => !v)}

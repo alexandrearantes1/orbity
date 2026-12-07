@@ -1,8 +1,10 @@
-import { EyeOff, Layers, Play, Sparkles, Square } from 'lucide-react';
-import { useState, type CSSProperties } from 'react';
+import { ChevronDown, ChevronRight, EyeOff, Layers, Play, Sparkles, Square } from 'lucide-react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import {
+  ASTEROID_BODIES,
   BODY_MAP,
   CELESTIAL_BODIES,
+  COMET_BODIES,
   DEEP_SPACE_PROBES,
   getMoonsOf,
   INNER_SYSTEM_PROBES,
@@ -87,16 +89,28 @@ export function HudOverlay({
   onToggleZen,
 }: HudOverlayProps) {
   const [layersOpen, setLayersOpen] = useState(false);
+  const [cometsOpen, setCometsOpen] = useState(false);
+  const [asteroidsOpen, setAsteroidsOpen] = useState(false);
 
   const primaryBodies = CELESTIAL_BODIES.filter(
-    (b) => b.id === 'sun' || (b.parentId === 'sun' && b.kind !== 'spacecraft'),
+    (b) => b.kind === 'star' || b.kind === 'planet' || b.kind === 'dwarf-planet',
   );
 
   const activeDef = BODY_MAP[activePreset];
+  useEffect(() => {
+    if (activeDef?.kind === 'comet') setCometsOpen(true);
+    if (activeDef?.kind === 'asteroid') setAsteroidsOpen(true);
+  }, [activeDef?.kind]);
+
   let expandedPlanetId: BodyId | null = null;
   if (activePreset === 'earth-moon') {
     expandedPlanetId = 'earth';
-  } else if (activeDef && activeDef.kind !== 'spacecraft') {
+  } else if (
+    activeDef &&
+    activeDef.kind !== 'spacecraft' &&
+    activeDef.kind !== 'comet' &&
+    activeDef.kind !== 'asteroid'
+  ) {
     expandedPlanetId =
       activeDef.kind === 'moon' && activeDef.parentId ? activeDef.parentId : activeDef.id;
   }
@@ -176,6 +190,7 @@ export function HudOverlay({
                 {(
                   [
                     ['orbits', 'Orbital Trails'],
+                    ['smallBodies', 'Comets & Asteroids'],
                     ['beacons', 'Body Beacons'],
                     ['distances', 'Distance Vectors'],
                     ['axes', 'Axial Tilt Poles'],
@@ -238,6 +253,17 @@ export function HudOverlay({
               3D spacecraft model scaled for inspection · Trajectory &amp; position 1:1
             </div>
           )}
+          {!missionReplayState &&
+            (activeDef?.kind === 'comet' || activeDef?.kind === 'asteroid') &&
+            activeDef.radiusKm < 28 && (
+              <div className="banner-pill glass-panel">
+                3D model scaled for inspection · Real radius{' '}
+                {activeDef.radiusKm < 1
+                  ? `${Math.round(activeDef.radiusKm * 1000)} m`
+                  : `${activeDef.radiusKm.toFixed(1)} km`}{' '}
+                · Orbit 1:1
+              </div>
+            )}
           {scaleMode === 'overview' && (
             <div className="banner-pill glass-panel is-warning">
               Radii magnified for overview · Orbital distances remain 1:1
@@ -377,6 +403,55 @@ export function HudOverlay({
                   </div>
                 );
               })}
+            </div>
+          ))}
+
+          {(
+            [
+              {
+                heading: `Comets (${COMET_BODIES.length})`,
+                items: COMET_BODIES,
+                open: cometsOpen,
+                toggle: () => setCometsOpen((v) => !v),
+              },
+              {
+                heading: `Asteroids (${ASTEROID_BODIES.length})`,
+                items: ASTEROID_BODIES,
+                open: asteroidsOpen,
+                toggle: () => setAsteroidsOpen((v) => !v),
+              },
+            ] as const
+          ).map((sec) => (
+            <div key={sec.heading} style={{ display: 'contents' }}>
+              <button
+                type="button"
+                className="ladder-accordion-btn"
+                onClick={sec.toggle}
+              >
+                <span>{sec.heading}</span>
+                {sec.open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+              </button>
+              {sec.open &&
+                sec.items.map((body) => (
+                  <button
+                    key={body.id}
+                    type="button"
+                    className={`ladder-btn glass-panel ${activePreset === body.id ? 'is-active' : ''}`}
+                    onClick={() => onSelectPreset(body.id)}
+                  >
+                    <span className="ladder-btn-left">
+                      <span
+                        className="ladder-dot"
+                        style={{
+                          backgroundColor: body.color,
+                          boxShadow: `0 0 8px ${body.color}`,
+                        }}
+                      />
+                      <span className="ladder-body-name">{body.name}</span>
+                    </span>
+                    {body.shortTag && <span className="ladder-key">{body.shortTag}</span>}
+                  </button>
+                ))}
             </div>
           ))}
         </div>
