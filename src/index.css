@@ -436,6 +436,13 @@ body,
   display: none;
 }
 
+.ladder-section-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
 .ladder-section-label {
   font-size: 9.5px;
   font-weight: 600;
@@ -445,13 +452,48 @@ body,
   padding: 2px 4px;
 }
 
+.ladder-eye-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(15, 23, 42, 0.55);
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 140ms ease;
+}
+
+.ladder-eye-btn.is-on {
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.ladder-eye-btn:hover {
+  color: var(--text-primary);
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.2);
+}
+
+.ladder-group-dimmed {
+  opacity: 0.52;
+}
+
+.ladder-group-dimmed:hover {
+  opacity: 0.92;
+}
+
 .ladder-accordion-btn {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  width: 100%;
-  margin-top: 6px;
-  padding: 4px 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 7px;
   border: none;
   border-radius: 7px;
   background: rgba(15, 23, 42, 0.45);
@@ -462,6 +504,10 @@ body,
   text-transform: uppercase;
   cursor: pointer;
   transition: background 140ms ease, color 140ms ease;
+}
+
+.ladder-accordion-btn.is-hidden-group {
+  color: var(--text-muted);
 }
 
 .ladder-accordion-btn:hover {

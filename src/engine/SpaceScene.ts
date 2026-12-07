@@ -151,7 +151,11 @@ export interface LayerVisibility {
   beacons: boolean;
   distances: boolean;
   axes: boolean;
-  smallBodies: boolean;
+  planets: boolean;
+  innerProbes: boolean;
+  deepSpaceProbes: boolean;
+  comets: boolean;
+  asteroids: boolean;
 }
 
 interface GenericBodyRig {
@@ -315,7 +319,11 @@ export class SpaceScene {
     beacons: true,
     distances: false,
     axes: false,
-    smallBodies: true,
+    planets: true,
+    innerProbes: true,
+    deepSpaceProbes: true,
+    comets: false,
+    asteroids: false,
   };
 
   private rafId = 0;
@@ -1220,6 +1228,50 @@ export class SpaceScene {
     return def.parentId;
   }
 
+  private isBodyGroupVisible(
+    def: CelestialBodyDef,
+    activePreset: PresetId,
+    activeParentId: BodyId | null,
+  ): boolean {
+    if (def.id === 'sun' || def.id === activePreset) return true;
+
+    if (this.missionReplay) {
+      if (def.kind === 'comet' || def.kind === 'asteroid') return false;
+      if (def.kind === 'spacecraft') {
+        if (
+          def.id === this.missionReplay.probeId ||
+          (def.id === 'voyager-1' && this.missionReplay.probeId === 'voyager-2')
+        ) {
+          return true;
+        }
+        return def.probeCategory === 'inner-system'
+          ? this.layers.innerProbes
+          : this.layers.deepSpaceProbes;
+      }
+      return true;
+    }
+
+    if (def.kind === 'spacecraft') {
+      return def.probeCategory === 'inner-system'
+        ? this.layers.innerProbes
+        : this.layers.deepSpaceProbes;
+    }
+    if (def.kind === 'comet') return this.layers.comets;
+    if (def.kind === 'asteroid') return this.layers.asteroids;
+
+    if (this.layers.planets) return true;
+    if (def.kind === 'planet' || def.kind === 'dwarf-planet') {
+      return def.id === activeParentId || (def.id === 'earth' && activePreset === 'earth-moon');
+    }
+    if (def.kind === 'moon') {
+      return (
+        def.parentId === activePreset ||
+        (def.id === 'moon' && activePreset === 'earth-moon')
+      );
+    }
+    return true;
+  }
+
   private projectToScreen(
     worldPos: THREE.Vector3,
     width: number,
@@ -1500,9 +1552,17 @@ export class SpaceScene {
 
     const sunPosW = this.sunGroup.position;
 
+    const activeParentId = this.getActiveParentPlanetId();
+    const activePreset = this.cameraController.activePreset;
+
     // 2. Earth
     const earthRadiusU = this.getVisualRadiusKm('earth') * KM_TO_UNIT;
     toScenePos(snap.bodies['earth'].positionKm, this.earthTiltGroup.position);
+    this.earthTiltGroup.visible = this.isBodyGroupVisible(
+      BODY_MAP['earth'],
+      activePreset,
+      activeParentId,
+    );
     this.earthTiltGroup.scale.setScalar(earthRadiusU);
     this.earthMesh.rotation.y = snap.bodies['earth'].rotationRad;
     this.earthCloudsMesh.rotation.y = snap.bodies['earth'].rotationRad + this.elapsedSec * 0.004;
@@ -1516,7 +1576,9 @@ export class SpaceScene {
       Boolean(this.missionReplay) &&
       this.missionReplay!.probeId !== 'parker-solar-probe' &&
       this.missionReplay!.progress > 0.3;
-    this.moonTiltGroup.visible = !hideMoonInReplay;
+    this.moonTiltGroup.visible =
+      !hideMoonInReplay &&
+      this.isBodyGroupVisible(BODY_MAP['moon'], activePreset, activeParentId);
     this.moonMesh.rotation.y = snap.bodies['moon'].rotationRad;
 
     this.earthMat.uniforms.uSunPosW.value.copy(sunPosW);
@@ -1539,6 +1601,10 @@ export class SpaceScene {
     // 4. Generic planets, Pluto & moons
     for (const rig of this.genericRigs.values()) {
       const { def, tiltGroup, mesh, material, ringMaterial } = rig;
+      const visible = this.isBodyGroupVisible(def, activePreset, activeParentId);
+      tiltGroup.visible = visible;
+      if (!visible) continue;
+
       const rU = this.getVisualRadiusKm(def.id) * KM_TO_UNIT;
       toScenePos(this.getVisualPositionKm(def.id, snap), tiltGroup.position);
       tiltGroup.scale.setScalar(rU);
@@ -1563,9 +1629,8 @@ export class SpaceScene {
     // 4a. 3D Comets & Asteroids with sun-oriented dynamic coma and dual tails
     for (const rig of this.smallBodyRigs.values()) {
       const { def, group } = rig;
-      const isSelected = this.cameraController.activePreset === def.id;
-      const visible =
-        isSelected || (this.layers.smallBodies && this.missionReplay === null);
+      const isSelected = activePreset === def.id;
+      const visible = this.isBodyGroupVisible(def, activePreset, activeParentId);
       group.visible = visible;
       if (!visible) continue;
 
@@ -1674,6 +1739,10 @@ export class SpaceScene {
 
     for (const rig of this.spacecraftRigs.values()) {
       const { def, bundle } = rig;
+      if (!this.isBodyGroupVisible(def, activePreset, activeParentId)) {
+        bundle.group.visible = false;
+        continue;
+      }
       const launchJd = getSpacecraftLaunchJd(def.id);
       if (launchJd !== null && this.simJd < launchJd) {
         bundle.group.visible = false;
@@ -1725,17 +1794,22 @@ export class SpaceScene {
     this.starfield.position.copy(this.camera.position);
     this.eclipticRings.position.copy(sunPosW);
 
-    const activeParentId = this.getActiveParentPlanetId();
     this.orbitLines.setMoonHidden(hideMoonInReplay);
     this.orbitLines.update(
       this.simJd,
       originKm,
       snap,
-      this.cameraController.activePreset,
+      activePreset,
       activeParentId,
       (pId) => this.getMoonOrbitMultiplier(pId),
       this.missionReplay?.probeId ?? null,
-      this.layers.smallBodies,
+      {
+        planets: this.layers.planets,
+        innerProbes: this.layers.innerProbes,
+        deepSpaceProbes: this.layers.deepSpaceProbes,
+        comets: this.layers.comets,
+        asteroids: this.layers.asteroids,
+      },
     );
 
     // 6. Render
@@ -1807,6 +1881,9 @@ export class SpaceScene {
         if (this.missionReplay?.innerLabelsHidden && INNER_SYSTEM_BODY_IDS.has(d.id)) {
           return false;
         }
+        if (!this.isBodyGroupVisible(d, activePreset, activeParentId)) {
+          return false;
+        }
         if (d.kind === 'spacecraft') {
           const launchJd = getSpacecraftLaunchJd(d.id);
           if (launchJd !== null && this.simJd < launchJd) return false;
@@ -1830,8 +1907,7 @@ export class SpaceScene {
           }
         }
         if (d.kind === 'comet' || d.kind === 'asteroid') {
-          if (d.id === this.cameraController.activePreset) return true;
-          return this.layers.smallBodies && !this.missionReplay;
+          return true;
         }
         return (
           d.id === 'sun' ||

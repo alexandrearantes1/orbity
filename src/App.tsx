@@ -87,7 +87,11 @@ export function App() {
     beacons: true,
     distances: false,
     axes: false,
-    smallBodies: true,
+    planets: true,
+    innerProbes: true,
+    deepSpaceProbes: true,
+    comets: false,
+    asteroids: false,
   });
   const [loadProgress, setLoadProgress] = useState<LoadProgress>({
     loaded: 0,

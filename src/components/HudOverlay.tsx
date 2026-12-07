@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, EyeOff, Layers, Play, Sparkles, Square } from 'lucide-react';
+import { ChevronDown, ChevronRight, Eye, EyeOff, Layers, Play, Sparkles, Square } from 'lucide-react';
 import { useEffect, useState, type CSSProperties } from 'react';
 import {
   ASTEROID_BODIES,
@@ -186,11 +186,32 @@ export function HudOverlay({
 
             {layersOpen && (
               <div className="popover-menu glass-panel">
-                <div className="popover-heading">Observatory Overlays</div>
+                <div className="popover-heading">Object Groups</div>
+                {(
+                  [
+                    ['planets', 'Planets & Moons'],
+                    ['innerProbes', 'Inner System Probes'],
+                    ['deepSpaceProbes', 'Deep Space Probes'],
+                    ['comets', 'Comets (10)'],
+                    ['asteroids', 'Asteroids (10)'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className="popover-toggle-row"
+                    onClick={() => onToggleLayer(key)}
+                  >
+                    <span>{label}</span>
+                    <span className={`toggle-dot ${layers[key] ? 'is-on' : ''}`} />
+                  </button>
+                ))}
+                <div className="popover-heading" style={{ marginTop: 6 }}>
+                  Observatory Overlays
+                </div>
                 {(
                   [
                     ['orbits', 'Orbital Trails'],
-                    ['smallBodies', 'Comets & Asteroids'],
                     ['beacons', 'Body Beacons'],
                     ['distances', 'Distance Vectors'],
                     ['axes', 'Axial Tilt Poles'],
@@ -298,19 +319,29 @@ export function HudOverlay({
             </button>
           ))}
 
-          <div className="ladder-section-label" style={{ marginTop: 6 }}>
-            Solar System
+          <div className="ladder-section-row" style={{ marginTop: 6 }}>
+            <span className="ladder-section-label">Solar System</span>
+            <button
+              type="button"
+              className={`ladder-eye-btn ${layers.planets ? 'is-on' : 'is-off'}`}
+              onClick={() => onToggleLayer('planets')}
+              title={layers.planets ? 'Hide Planets & Moons' : 'Show Planets & Moons'}
+              aria-label={layers.planets ? 'Hide Planets & Moons' : 'Show Planets & Moons'}
+            >
+              {layers.planets ? <Eye size={11} /> : <EyeOff size={11} />}
+            </button>
           </div>
           {primaryBodies.map((body) => {
             const moons = body.id === 'sun' ? [] : getMoonsOf(body.id);
             const showMoons = expandedPlanetId === body.id && moons.length > 0;
             const isSelected = activePreset === body.id;
+            const isDimmed = body.id !== 'sun' && !layers.planets && !isSelected;
 
             return (
               <div key={body.id} className="ladder-planet-group">
                 <button
                   type="button"
-                  className={`ladder-btn glass-panel ${isSelected ? 'is-active' : ''}`}
+                  className={`ladder-btn glass-panel ${isSelected ? 'is-active' : ''} ${isDimmed ? 'ladder-group-dimmed' : ''}`}
                   onClick={() => onSelectPreset(body.id)}
                 >
                   <span className="ladder-btn-left">
@@ -353,23 +384,46 @@ export function HudOverlay({
 
           {(
             [
-              { heading: 'Inner Solar System Probes', probes: INNER_SYSTEM_PROBES },
-              { heading: 'Deep Space Probes', probes: DEEP_SPACE_PROBES },
+              {
+                heading: 'Inner Solar System Probes',
+                layerKey: 'innerProbes' as const,
+                probes: INNER_SYSTEM_PROBES,
+              },
+              {
+                heading: 'Deep Space Probes',
+                layerKey: 'deepSpaceProbes' as const,
+                probes: DEEP_SPACE_PROBES,
+              },
             ] as const
-          ).map((section) => (
-            <div key={section.heading} style={{ display: 'contents' }}>
-              <div className="ladder-section-label" style={{ marginTop: 6 }}>
-                {section.heading}
-              </div>
-              {section.probes.map((probe) => {
-                const isReplayingThis = missionReplayState?.probeId === probe.id;
-                return (
-                  <div key={probe.id} className="ladder-probe-row">
-                    <button
-                      type="button"
-                      className={`ladder-btn glass-panel ladder-probe-btn ${activePreset === probe.id ? 'is-active' : ''}`}
-                      onClick={() => onSelectPreset(probe.id)}
-                    >
+          ).map((section) => {
+            const groupVisible = layers[section.layerKey];
+            return (
+              <div key={section.heading} style={{ display: 'contents' }}>
+                <div className="ladder-section-row" style={{ marginTop: 6 }}>
+                  <span className="ladder-section-label">{section.heading}</span>
+                  <button
+                    type="button"
+                    className={`ladder-eye-btn ${groupVisible ? 'is-on' : 'is-off'}`}
+                    onClick={() => onToggleLayer(section.layerKey)}
+                    title={groupVisible ? `Hide ${section.heading}` : `Show ${section.heading}`}
+                    aria-label={
+                      groupVisible ? `Hide ${section.heading}` : `Show ${section.heading}`
+                    }
+                  >
+                    {groupVisible ? <Eye size={11} /> : <EyeOff size={11} />}
+                  </button>
+                </div>
+                {section.probes.map((probe) => {
+                  const isReplayingThis = missionReplayState?.probeId === probe.id;
+                  const isSelected = activePreset === probe.id;
+                  const isDimmed = !groupVisible && !isSelected && !isReplayingThis;
+                  return (
+                    <div key={probe.id} className="ladder-probe-row">
+                      <button
+                        type="button"
+                        className={`ladder-btn glass-panel ladder-probe-btn ${isSelected ? 'is-active' : ''} ${isDimmed ? 'ladder-group-dimmed' : ''}`}
+                        onClick={() => onSelectPreset(probe.id)}
+                      >
                       <span className="ladder-btn-left">
                         <span
                           className="ladder-dot"
@@ -404,56 +458,77 @@ export function HudOverlay({
                 );
               })}
             </div>
-          ))}
+            );
+          })}
 
           {(
             [
               {
                 heading: `Comets (${COMET_BODIES.length})`,
+                layerKey: 'comets' as const,
                 items: COMET_BODIES,
                 open: cometsOpen,
                 toggle: () => setCometsOpen((v) => !v),
               },
               {
                 heading: `Asteroids (${ASTEROID_BODIES.length})`,
+                layerKey: 'asteroids' as const,
                 items: ASTEROID_BODIES,
                 open: asteroidsOpen,
                 toggle: () => setAsteroidsOpen((v) => !v),
               },
             ] as const
-          ).map((sec) => (
-            <div key={sec.heading} style={{ display: 'contents' }}>
-              <button
-                type="button"
-                className="ladder-accordion-btn"
-                onClick={sec.toggle}
-              >
-                <span>{sec.heading}</span>
-                {sec.open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-              </button>
-              {sec.open &&
-                sec.items.map((body) => (
+          ).map((sec) => {
+            const groupVisible = layers[sec.layerKey];
+            return (
+              <div key={sec.heading} style={{ display: 'contents' }}>
+                <div className="ladder-section-row" style={{ marginTop: 6 }}>
                   <button
-                    key={body.id}
                     type="button"
-                    className={`ladder-btn glass-panel ${activePreset === body.id ? 'is-active' : ''}`}
-                    onClick={() => onSelectPreset(body.id)}
+                    className={`ladder-accordion-btn ${!groupVisible ? 'is-hidden-group' : ''}`}
+                    onClick={sec.toggle}
                   >
-                    <span className="ladder-btn-left">
-                      <span
-                        className="ladder-dot"
-                        style={{
-                          backgroundColor: body.color,
-                          boxShadow: `0 0 8px ${body.color}`,
-                        }}
-                      />
-                      <span className="ladder-body-name">{body.name}</span>
-                    </span>
-                    {body.shortTag && <span className="ladder-key">{body.shortTag}</span>}
+                    <span>{sec.heading}</span>
+                    {sec.open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
                   </button>
-                ))}
-            </div>
-          ))}
+                  <button
+                    type="button"
+                    className={`ladder-eye-btn ${groupVisible ? 'is-on' : 'is-off'}`}
+                    onClick={() => onToggleLayer(sec.layerKey)}
+                    title={groupVisible ? `Hide ${sec.heading}` : `Show ${sec.heading}`}
+                    aria-label={groupVisible ? `Hide ${sec.heading}` : `Show ${sec.heading}`}
+                  >
+                    {groupVisible ? <Eye size={11} /> : <EyeOff size={11} />}
+                  </button>
+                </div>
+                {sec.open &&
+                  sec.items.map((body) => {
+                    const isSelected = activePreset === body.id;
+                    const isDimmed = !groupVisible && !isSelected;
+                    return (
+                      <button
+                        key={body.id}
+                        type="button"
+                        className={`ladder-btn glass-panel ${isSelected ? 'is-active' : ''} ${isDimmed ? 'ladder-group-dimmed' : ''}`}
+                        onClick={() => onSelectPreset(body.id)}
+                      >
+                        <span className="ladder-btn-left">
+                          <span
+                            className="ladder-dot"
+                            style={{
+                              backgroundColor: body.color,
+                              boxShadow: `0 0 8px ${body.color}`,
+                            }}
+                          />
+                          <span className="ladder-body-name">{body.name}</span>
+                        </span>
+                        {body.shortTag && <span className="ladder-key">{body.shortTag}</span>}
+                      </button>
+                    );
+                  })}
+              </div>
+            );
+          })}
         </div>
       </div>
     </>

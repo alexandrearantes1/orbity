@@ -32,6 +32,22 @@ function headCurveU(k: number): number {
   return 1 - Math.pow(1 - s, 2.6);
 }
 
+export interface OrbitGroupVisibility {
+  planets: boolean;
+  innerProbes: boolean;
+  deepSpaceProbes: boolean;
+  comets: boolean;
+  asteroids: boolean;
+}
+
+const DEFAULT_ORBIT_GROUP_VISIBILITY: OrbitGroupVisibility = {
+  planets: true,
+  innerProbes: true,
+  deepSpaceProbes: true,
+  comets: true,
+  asteroids: true,
+};
+
 interface OrbitTrack {
   def: CelestialBodyDef;
   line: THREE.Line;
@@ -142,7 +158,7 @@ export class OrbitLinesManager {
     activeParentId: BodyId | null,
     getMoonScaleMult: (parentId: BodyId) => number,
     activeReplayProbeId: BodyId | null = null,
-    smallBodiesVisible = true,
+    groupVisibility: OrbitGroupVisibility = DEFAULT_ORBIT_GROUP_VISIBILITY,
   ): void {
     if (!this.globalVisible) return;
 
@@ -150,6 +166,14 @@ export class OrbitLinesManager {
       const { def, line, baseColor, railCount, railCache } = track;
 
       if (def.kind === 'spacecraft') {
+        const isPriorityProbe =
+          activePreset === def.id ||
+          activeReplayProbeId === def.id ||
+          (def.id === 'voyager-1' && activeReplayProbeId === 'voyager-2');
+        const probeGroupOn =
+          def.probeCategory === 'inner-system'
+            ? groupVisibility.innerProbes
+            : groupVisibility.deepSpaceProbes;
         const deployJd = getSpacecraftDeployJd(def.id);
         const retiredEndJd =
           def.id === 'cassini-huygens'
@@ -160,6 +184,7 @@ export class OrbitLinesManager {
                 ? VIKING1_END_JD + 2.0
                 : null;
         if (
+          (!isPriorityProbe && !probeGroupOn) ||
           (deployJd !== null && jd < deployJd) ||
           (retiredEndJd !== null && jd > retiredEndJd && activeReplayProbeId !== def.id)
         ) {
@@ -223,8 +248,10 @@ export class OrbitLinesManager {
 
       if (def.kind === 'comet' || def.kind === 'asteroid') {
         const isSelected = activePreset === def.id;
+        const groupOn =
+          def.kind === 'comet' ? groupVisibility.comets : groupVisibility.asteroids;
         const shouldShow =
-          isSelected || (smallBodiesVisible && activeReplayProbeId === null);
+          isSelected || (groupOn && activeReplayProbeId === null);
         if (!shouldShow || !def.elements) {
           line.visible = false;
           track.drawCount = 0;
@@ -232,7 +259,7 @@ export class OrbitLinesManager {
           continue;
         }
         line.visible = true;
-        (line.material as THREE.LineBasicMaterial).opacity = isSelected ? 0.88 : 0.24;
+        (line.material as THREE.LineBasicMaterial).opacity = isSelected ? 0.88 : 0.34;
 
         const { points, isClosed } = sampleConicOrbitPointsKm(def.elements, jd, 360, 48);
         const posAttr = line.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -268,6 +295,22 @@ export class OrbitLinesManager {
 
       if (def.id === 'moon' && this.moonHidden) {
         line.visible = false;
+        track.drawCount = 0;
+        line.geometry.setDrawRange(0, 0);
+        continue;
+      }
+
+      const isFocusedBody =
+        def.id === activePreset ||
+        def.id === activeParentId ||
+        def.parentId === activePreset ||
+        (def.id === 'earth' && activePreset === 'earth-moon') ||
+        (def.id === 'moon' && activePreset === 'earth-moon');
+
+      if (!groupVisibility.planets && activeReplayProbeId === null && !isFocusedBody) {
+        line.visible = false;
+        track.drawCount = 0;
+        line.geometry.setDrawRange(0, 0);
         continue;
       }
 
@@ -277,7 +320,11 @@ export class OrbitLinesManager {
           (def.id === 'moon' &&
             (activePreset === 'earth-moon' || activePreset === 'inner-system'));
         line.visible = showThisMoon;
-        if (!showThisMoon) continue;
+        if (!showThisMoon) {
+          track.drawCount = 0;
+          line.geometry.setDrawRange(0, 0);
+          continue;
+        }
       } else {
         line.visible = true;
       }

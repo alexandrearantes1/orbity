@@ -154,4 +154,44 @@ describe('OrbitLinesManager fixed-rail and live head/tail tracking', () => {
 
     manager.dispose();
   });
+
+  it('hides disabled object groups while keeping the actively selected body orbit visible', () => {
+    const manager = new OrbitLinesManager();
+    const jd = dateToJulianDate(new Date('2026-12-07T00:52:00Z'));
+    const snap = evaluateSystem(jd);
+
+    manager.update(jd, { x: 0, y: 0, z: 0 }, snap, 'halley', null, () => 1, null, {
+      planets: false,
+      innerProbes: false,
+      deepSpaceProbes: false,
+      comets: false,
+      asteroids: false,
+    });
+
+    // Selected body track remains visible even when its group is toggled off
+    expect(manager.getTrackDebugData('halley')!.drawCount).toBeGreaterThanOrEqual(300);
+
+    // Other bodies in disabled groups have drawCount = 0
+    expect(manager.getTrackDebugData('earth')!.drawCount).toBe(0);
+    expect(manager.getTrackDebugData('mars')!.drawCount).toBe(0);
+    expect(manager.getTrackDebugData('parker-solar-probe')!.drawCount).toBe(0);
+    expect(manager.getTrackDebugData('voyager-1')!.drawCount).toBe(0);
+    expect(manager.getTrackDebugData('hale-bopp')!.drawCount).toBe(0);
+    expect(manager.getTrackDebugData('ceres')!.drawCount).toBe(0);
+
+    // Re-enabling individual groups restores their tracks cleanly
+    manager.update(jd, { x: 0, y: 0, z: 0 }, snap, 'solar-system', null, () => 1, null, {
+      planets: true,
+      innerProbes: false,
+      deepSpaceProbes: false,
+      comets: false,
+      asteroids: true,
+    });
+    expect(manager.getTrackDebugData('earth')!.drawCount).toBeGreaterThan(500);
+    expect(manager.getTrackDebugData('ceres')!.drawCount).toBeGreaterThanOrEqual(300);
+    expect(manager.getTrackDebugData('halley')!.drawCount).toBe(0);
+    expect(manager.getTrackDebugData('voyager-1')!.drawCount).toBe(0);
+
+    manager.dispose();
+  });
 });
